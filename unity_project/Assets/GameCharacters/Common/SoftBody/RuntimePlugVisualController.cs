@@ -92,6 +92,12 @@ namespace VRGame.SoftBody
         private Quaternion _restLocalRot2 = Quaternion.identity;
         private Quaternion _restLocalRot3 = Quaternion.identity;
         private float _tipForwardBeyondBone5 = 0.044f;
+        private bool _hasBindShaftGeom;
+        private Vector3 _bindP1Local;
+        private Vector3 _bindS12Local;
+        private Vector3 _bindS23Local;
+        private Vector3 _bindS35Local;
+        private Vector3 _bindShaftDirLocal = DefaultLocalShaftDir;
 
         // Cached fallback rigid alignment frame
         private Quaternion _localAlignRot = Quaternion.identity;
@@ -232,8 +238,22 @@ namespace VRGame.SoftBody
                 _shaftBone1 != null && _shaftBone2 != null && _shaftBone3 != null && _shaftBone5 != null &&
                 TryGetPartnerPelvisFrame(activePartner, out Vector3 pelvisPosW, out Vector3 pelvisFwdW, out Vector3 pelvisUpW, out float partnerScale))
             {
+                // Strictly gated to Scene 1 (Kneel02 NippleRight / NippleLeft): pass live anatomical nipple apex
+                // so the curved 3-bone shaft passes dead-center through the breast tip with zero curvature bow drift.
+                bool useNippleCenterAim = false;
+                Vector3 liveNippleAimW = Vector3.zero;
+                float nippleAimWeight = 0f;
+                if (isNipple && _kneel02Ctrl != null && _kneel02Ctrl.Kneel02PartnerActive && _kneel02Ctrl.enableLiveNippleCenterTracking)
+                {
+                    float wf = Mathf.Clamp01(_kneel02Ctrl.CurrentWithdrawFactor01);
+                    nippleAimWeight = 1f - Mathf.SmoothStep(0f, 0.35f, wf);
+                    if (nippleAimWeight > 1e-4f && _gpz.GetLiveCleavageSocketWorld(_gpz.activeSocketMode, out liveNippleAimW, out _))
+                        useNippleCenterAim = true;
+                }
+
                 ApplyPelvisLockedFixedBaseAndBentShaft(
-                    pelvisPosW, pelvisFwdW, pelvisUpW, partnerScale, plugAxisW, targetLen);
+                    pelvisPosW, pelvisFwdW, pelvisUpW, partnerScale, plugAxisW, targetLen,
+                    useNippleCenterAim, liveNippleAimW, nippleAimWeight);
             }
             else
             {
@@ -244,13 +264,103 @@ namespace VRGame.SoftBody
                 ApplyMeshVariantSelection();
         }
 
+        /// <summary>
+        /// Pure-math query (no scene mutation) returning the exact world-space vector from the pelvis pubic anchor
+        /// (anchorPosW) to the curved 3-bone shaft centerline point at axial projection targetAxialDistMeters
+        /// along targetPlugAxisW. Used by Kneel02PartnerController (Scene 1 only) so the naturally-bent shaft
+        /// enters dead-center through the live anatomical nipple apex without over-bending into a J-hook.
+        /// </summary>
+        public bool TryComputeCurvedShaftPointOffset(
+            Vector3 pelvisFwdW,
+            Vector3 pelvisUpW,
+            Vector3 targetPlugAxisW,
+            float targetLen,
+            float targetAxialDistMeters,
+            out Vector3 shaftPointOffsetFromAnchorW)
+        {
+            shaftPointOffsetFromAnchorW = Vector3.zero;
+            if (!lockBaseAndBulgesToPartnerPelvis || plugVisualPrefab == null)
+                return false;
+            EnsureRuntimePlugInstance();
+            if (!_hasBindShaftGeom)
+                return false;
+
+            Vector3 pFwd = pelvisFwdW.sqrMagnitude > 1e-6f ? pelvisFwdW.normalized : Vector3.forward;
+            Vector3 pUp = pelvisUpW.sqrMagnitude > 1e-6f ? pelvisUpW.normalized : Vector3.up;
+            Vector3 tAxis = targetPlugAxisW.sqrMagnitude > 1e-6f ? targetPlugAxisW.normalized : pFwd;
+
+            Quaternion anchorRotW = Quaternion.LookRotation(pFwd, pUp);
+            float lenScaleRatio = Mathf.Clamp(targetLen / 0.135f, 0.80f, 1.30f);
+            float uScale = fixedBaseScale * extraScaleMultiplier * lenScaleRatio;
+            Vector3 radScaleVec = new Vector3(radialScaleMultiplier, radialScaleMultiplier, 1f);
+
+            Vector3 ScaleLocal(Vector3 v) => new Vector3(v.x * radScaleVec.x, v.y * radScaleVec.y, v.z * radScaleVec.z) * uScale;
+
+            Vector3 p0 = anchorRotW * ScaleLocal(_bindP1Local);
+            Vector3 s12W = anchorRotW * ScaleLocal(_bindS12Local);
+            Vector3 s23W = anchorRotW * ScaleLocal(_bindS23Local);
+            Vector3 s35W = anchorRotW * ScaleLocal(_bindS35Local);
+            Vector3 restDirW = (s12W + s23W + s35W);
+            restDirW = restDirW.sqrMagnitude > 1e-8f ? restDirW.normalized : (anchorRotW * _bindShaftDirLocal.normalized);
+
+            float wSum = bendWeightBone1 + bendWeightBone2 + bendWeightBone3;
+            float w1 = wSum > 1e-4f ? bendWeightBone1 / wSum : 0.35f;
+            float w2 = wSum > 1e-4f ? bendWeightBone2 / wSum : 0.40f;
+            float w3 = wSum > 1e-4f ? bendWeightBone3 / wSum : 0.25f;
+
+            Quaternion totalDelta = Quaternion.FromToRotation(restDirW, tAxis);
+            Quaternion q1 = Quaternion.Slerp(Quaternion.identity, totalDelta, w1);
+            Quaternion q2 = Quaternion.Slerp(Quaternion.identity, totalDelta, w2) * q1;
+            Quaternion q3 = Quaternion.Slerp(Quaternion.identity, totalDelta, w3) * q2;
+
+            Vector3 p1 = p0 + q1 * s12W;
+            Vector3 p2 = p1 + q2 * s23W;
+            Vector3 p3 = p2 + q3 * s35W;
+            Vector3 tipDirW = (p3 - p2).sqrMagnitude > 1e-8f ? (p3 - p2).normalized : tAxis;
+            Vector3 p4 = p3 + tipDirW * (_tipForwardBeyondBone5 * uScale);
+
+            shaftPointOffsetFromAnchorW = EvalShaftPolylineAtAxialProjection(p0, p1, p2, p3, p4, tAxis, targetAxialDistMeters);
+            return true;
+        }
+
+        private static Vector3 EvalShaftPolylineAtAxialProjection(
+            Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4,
+            Vector3 axisW, float targetAxialDist)
+        {
+            float a0 = Vector3.Dot(p0, axisW);
+            float a1 = Vector3.Dot(p1, axisW);
+            float a2 = Vector3.Dot(p2, axisW);
+            float a3 = Vector3.Dot(p3, axisW);
+            float a4 = Vector3.Dot(p4, axisW);
+
+            if (targetAxialDist <= a0)
+            {
+                float d01 = a1 - a0;
+                if (Mathf.Abs(d01) > 1e-5f)
+                    return p0 + (p1 - p0) * ((targetAxialDist - a0) / d01);
+                return p0;
+            }
+            if (targetAxialDist <= a1 && a1 > a0 + 1e-5f)
+                return Vector3.Lerp(p0, p1, (targetAxialDist - a0) / (a1 - a0));
+            if (targetAxialDist <= a2 && a2 > a1 + 1e-5f)
+                return Vector3.Lerp(p1, p2, (targetAxialDist - a1) / (a2 - a1));
+            if (targetAxialDist <= a3 && a3 > a2 + 1e-5f)
+                return Vector3.Lerp(p2, p3, (targetAxialDist - a2) / (a3 - a2));
+            if (a4 > a3 + 1e-5f)
+                return Vector3.Lerp(p3, p4, Mathf.Clamp01((targetAxialDist - a3) / (a4 - a3)));
+            return p4;
+        }
+
         private void ApplyPelvisLockedFixedBaseAndBentShaft(
             Vector3 pelvisPosW,
             Vector3 pelvisFwdW,
             Vector3 pelvisUpW,
             float partnerScale,
             Vector3 targetPlugAxisW,
-            float targetLen)
+            float targetLen,
+            bool useNippleCenterAim = false,
+            Vector3 liveNippleWorld = default,
+            float nippleAimWeight = 0f)
         {
             IsUsingPelvisLockedBase = true;
             LastPelvisForwardWorld = pelvisFwdW;
@@ -286,14 +396,61 @@ namespace VRGame.SoftBody
                 restShaftDirW.Normalize();
 
             // 3. Distribute shortest-arc swing across GST_HBC.001 / .002 / .003 so ONLY the shaft & tip
-            //    reorient to targetPlugAxisW while GST_HBC_root and GST_HBC_L/R remain 100% locked on pelvis!
+            //    reorient cleanly while GST_HBC_root and GST_HBC_L/R remain 100% locked on pelvis!
             float wSum = bendWeightBone1 + bendWeightBone2 + bendWeightBone3;
             float w1 = wSum > 1e-4f ? bendWeightBone1 / wSum : 0.35f;
             float w2 = wSum > 1e-4f ? bendWeightBone2 / wSum : 0.40f;
             float w3 = wSum > 1e-4f ? bendWeightBone3 / wSum : 0.25f;
 
-            Quaternion totalDelta = Quaternion.FromToRotation(restShaftDirW, targetPlugAxisW);
-            LastShaftBendAngleDeg = Vector3.Angle(restShaftDirW, targetPlugAxisW);
+            Vector3 solveDirW = targetPlugAxisW;
+            if (useNippleCenterAim && nippleAimWeight > 1e-4f)
+            {
+                // Strictly Scene 1 (Kneel02) gentle residual polish:
+                // Kneel02PartnerController already aligned the curved shaft point onto liveNippleWorld via
+                // TryComputeCurvedShaftPointOffset; this small <=10 deg polish removes any tiny residual
+                // (e.g. when leg-sphere reach guard gently limits Hips shift by 1-2mm) without ever over-bending.
+                Vector3 shaftRootW = _shaftBone1.position;
+                float rawDNip = Vector3.Dot(liveNippleWorld - shaftRootW, targetPlugAxisW);
+                if (rawDNip > 0.015f)
+                {
+                    Vector3 iterDir = targetPlugAxisW;
+                    for (int it = 0; it < 4; it++)
+                    {
+                        _shaftBone1.localRotation = _restLocalRot1;
+                        _shaftBone2.localRotation = _restLocalRot2;
+                        _shaftBone3.localRotation = _restLocalRot3;
+                        Quaternion qIter = Quaternion.FromToRotation(restShaftDirW, iterDir);
+                        _shaftBone1.rotation = Quaternion.Slerp(Quaternion.identity, qIter, w1) * _shaftBone1.rotation;
+                        _shaftBone2.rotation = Quaternion.Slerp(Quaternion.identity, qIter, w2) * _shaftBone2.rotation;
+                        _shaftBone3.rotation = Quaternion.Slerp(Quaternion.identity, qIter, w3) * _shaftBone3.rotation;
+
+                        Vector3 p0 = _shaftBone1.position;
+                        Vector3 p1 = _shaftBone2.position;
+                        Vector3 p2 = _shaftBone3.position;
+                        Vector3 p3 = _shaftBone5.position;
+                        Vector3 tipDir = (p3 - p2).sqrMagnitude > 1e-8f ? (p3 - p2).normalized : iterDir;
+                        Vector3 p4 = p3 + tipDir * (_tipForwardBeyondBone5 * uScale);
+                        Vector3 pAtNip = EvalShaftPolylineAtAxialProjection(p0, p1, p2, p3, p4, targetPlugAxisW, Vector3.Dot(liveNippleWorld, targetPlugAxisW));
+                        Vector3 curVec = pAtNip - p0;
+                        Vector3 desVec = liveNippleWorld - p0;
+                        if (curVec.sqrMagnitude < 1e-6f || desVec.sqrMagnitude < 1e-6f) break;
+                        Quaternion qErr = Quaternion.FromToRotation(curVec.normalized, desVec.normalized);
+                        Vector3 nextDir = (qErr * iterDir).normalized;
+                        // Cap polish to <= 10 deg from natural targetPlugAxisW so the shaft never forms a J-hook
+                        float polishAng = Vector3.Angle(targetPlugAxisW, nextDir);
+                        if (polishAng > 10f)
+                            nextDir = Vector3.Slerp(targetPlugAxisW, nextDir, 10f / polishAng).normalized;
+                        iterDir = nextDir;
+                    }
+                    solveDirW = Vector3.Slerp(targetPlugAxisW, iterDir, nippleAimWeight).normalized;
+                    _shaftBone1.localRotation = _restLocalRot1;
+                    _shaftBone2.localRotation = _restLocalRot2;
+                    _shaftBone3.localRotation = _restLocalRot3;
+                }
+            }
+
+            Quaternion totalDelta = Quaternion.FromToRotation(restShaftDirW, solveDirW);
+            LastShaftBendAngleDeg = Vector3.Angle(restShaftDirW, solveDirW);
 
             _shaftBone1.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, w1) * _shaftBone1.rotation;
             _shaftBone2.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, w2) * _shaftBone2.rotation;
@@ -522,6 +679,21 @@ namespace VRGame.SoftBody
             if (_shaftBone1 != null) _restLocalRot1 = _shaftBone1.localRotation;
             if (_shaftBone2 != null) _restLocalRot2 = _shaftBone2.localRotation;
             if (_shaftBone3 != null) _restLocalRot3 = _shaftBone3.localRotation;
+
+            _hasBindShaftGeom = _shaftBone1 != null && _shaftBone2 != null && _shaftBone3 != null && _shaftBone5 != null;
+            if (_hasBindShaftGeom)
+            {
+                Vector3 bp1 = modelRoot.InverseTransformPoint(_shaftBone1.position);
+                Vector3 bp2 = modelRoot.InverseTransformPoint(_shaftBone2.position);
+                Vector3 bp3 = modelRoot.InverseTransformPoint(_shaftBone3.position);
+                Vector3 bp5 = modelRoot.InverseTransformPoint(_shaftBone5.position);
+                _bindP1Local = bp1;
+                _bindS12Local = bp2 - bp1;
+                _bindS23Local = bp3 - bp2;
+                _bindS35Local = bp5 - bp3;
+                Vector3 bd = bp5 - bp1;
+                _bindShaftDirLocal = bd.sqrMagnitude > 1e-8f ? bd.normalized : DefaultLocalShaftDir.normalized;
+            }
 
             Vector3 p0 = DefaultLocalShaftOrigin;
             Vector3 shaftDir = DefaultLocalShaftDir.normalized;

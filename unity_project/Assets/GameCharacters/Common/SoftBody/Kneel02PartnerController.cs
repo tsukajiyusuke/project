@@ -121,6 +121,7 @@ namespace VRGame.SoftBody
         public Animator animator;
         public SoftBodyBreastController softBody;
         public GPZOpenXRContactBridge gpz;
+        private RuntimePlugVisualController _plugVisualCtrl;
 
         [Tooltip("Upright standing partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned in PlayMode when 02-0/02-1 is active.")]
         public GameObject partnerPrefab;
@@ -143,11 +144,25 @@ namespace VRGame.SoftBody
         public Vector3 LastRFootWorldPos { get; private set; }
         public Vector3 LastGazeTargetWorld { get; private set; }
         public float LastHeadGazeAngleDeg { get; private set; }
+        public Vector3 LastTrackedNippleWorld { get; private set; }
+        public float LastCoaxialHipShiftMeters { get; private set; }
         public bool IsWithdrawalTransitionActive => _withdrawPhase != WithdrawPhase.None;
         public float CurrentWithdrawFactor01 { get; private set; }
         public float CurrentWithdrawOffsetMeters => CurrentWithdrawFactor01 * withdrawDistanceMeters;
         public Vector3 CurrentMilltinaOffsetLocal => _currentMillOffsetPos;
         public Quaternion CurrentMilltinaRotOffsetLocal => _currentMillOffsetRot;
+
+        [Header("Scene 1 Live Nipple-Center Coaxial Tracking")]
+        [Tooltip("Continuously aligns partner pelvis & plug base onto the live anatomical nipple center line while keeping UpperChest/Neck/Hands locked at 0.00mm and feet planted.")]
+        public bool enableLiveNippleCenterTracking = true;
+        [Tooltip("Maximum smooth pelvic tracking offset (meters) to keep legs & lumbar spine strictly within natural range.")]
+        [Range(0.01f, 0.09f)] public float maxHipTrackOffsetMeters = 0.055f;
+        [Tooltip("Minimum smooth axial clearance (meters) between partner pubic base and live nipple tip at deepest thrust.")]
+        [Range(0.004f, 0.030f)] public float minPubicToNippleAxialMeters = 0.010f;
+
+        private const float PelvisSpinePitchCompDeg = -16.08f;
+        private const float PelvisAnchorForwardMeters = 0.086f;
+        private const float PelvisAnchorUpMeters = -0.012f;
 
         [Header("Head Gaze Control")]
         [Tooltip("Aim Milltina's Neck + Head smoothly toward the partner eye baseline (or live camera if followCameraWithHead is true).")]
@@ -918,7 +933,7 @@ namespace VRGame.SoftBody
                 liveMillRotW = transform.rotation;
             }
 
-            // 1) Update runtime plug transform & GPZ parameters (plug stays anchored to stationary partner while Milltina withdraws!)
+            // 1) Compute smooth baked plug pose in world space
             if (rig.plugRoot == null)
             {
                 rig.plugRoot = new GameObject("Kneel02PlugRoot_Runtime");
@@ -941,6 +956,193 @@ namespace VRGame.SoftBody
 
             Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseInBase;
             Vector3 plugAxisW = (baseRotW * plugAxisInBase).normalized;
+            LastCoaxialHipShiftMeters = 0f;
+
+            // 2) Spawn & pose shared partner rig FIRST so live coaxial pelvis-to-nipple tracking aligns
+            //    BOTH the partner's pubic base (visual plug root) AND gpz.worldPlugTransform together!
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            if (wantPartner)
+            {
+                if (rig.partnerInstance == null)
+                {
+                    rig.partnerInstance = Instantiate(partnerPrefab);
+                    rig.partnerInstance.name = "Kneel02Partner_Runtime";
+                    if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                    rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                    rig.lastAppliedRendererVis = -1;
+                    rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
+                    rig.fingerBones.Clear();
+                    if (rig.partnerAnimator != null)
+                    {
+                        rig.partnerAnimator.enabled = false;
+                        for (int bi = 0; bi < BodyBoneOrder.Length; bi++)
+                            rig.bodyBones[bi] = rig.partnerAnimator.GetBoneTransform(BodyBoneOrder[bi]);
+                        for (int fi = 0; fi < FingerBoneOrder.Length; fi++)
+                        {
+                            Transform ft = rig.partnerAnimator.GetBoneTransform(FingerBoneOrder[fi]);
+                            if (ft != null) rig.fingerBones[FingerBoneOrder[fi]] = ft;
+                        }
+                    }
+                    // Enforce 4-bone skinning on spawned partner renderers
+                    var smrs = rig.partnerInstance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                    for (int i = 0; i < smrs.Length; i++)
+                    {
+                        if (smrs[i] != null) smrs[i].quality = SkinQuality.Bone4;
+                    }
+                    rig.lastStaticEntryKey = -1;
+                }
+
+                // Populate exact Neck-anchored offset cache immediately on the spawn frame so Frame 0 already matches 0.00mm!
+                if (!_hasExactOffsetCache[vIdx * 2 + ActiveMotionIndex])
+                {
+                    EnsureExactPartnerAnchorOffset(rig, vIdx, 0);
+                    EnsureExactPartnerAnchorOffset(rig, vIdx, 1);
+                    SyncSteadyMilltinaOffsetIfIdle();
+                    ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out steadyDeltaPos, out steadyDeltaRot);
+                    steadyOrigW = baseOrigW + baseRotW * steadyDeltaPos;
+                    steadyRotW = baseRotW * steadyDeltaRot;
+                    liveMillOrigW = transform.position;
+                    liveMillRotW = transform.rotation;
+
+                    plugBaseInBase = steadyDeltaPos + steadyDeltaRot * plugBaseLocal;
+                    plugAxisInBase = (steadyDeltaRot * plugAxisLocal).normalized;
+                    if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
+                    {
+                        plugBaseInBase = Vector3.Lerp(_switchStartPlugBaseInBase, plugBaseInBase, _switchBlendT);
+                        plugAxisInBase = Vector3.Slerp(_switchStartPlugAxisInBase.normalized, plugAxisInBase, _switchBlendT).normalized;
+                    }
+                    _lastAppliedPlugBaseInBase = plugBaseInBase;
+                    _lastAppliedPlugAxisInBase = plugAxisInBase;
+                    plugBaseW = baseOrigW + baseRotW * plugBaseInBase;
+                    plugAxisW = (baseRotW * plugAxisInBase).normalized;
+                }
+
+                if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+                SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
+
+                // Apply static per-entry arm/hand scales & 30 fitted finger poses when variant/motion switches
+                int entryKey = vIdx * 2 + ActiveMotionIndex;
+                if (rig.lastStaticEntryKey != entryKey)
+                {
+                    ApplyBoneScale(rig, HumanBodyBones.LeftUpperArm, cal.lUpperArmLocalScale);
+                    ApplyBoneScale(rig, HumanBodyBones.LeftLowerArm, cal.lLowerArmLocalScale);
+                    ApplyBoneScale(rig, HumanBodyBones.RightUpperArm, cal.rUpperArmLocalScale);
+                    ApplyBoneScale(rig, HumanBodyBones.RightLowerArm, cal.rLowerArmLocalScale);
+                    ApplyBoneScale(rig, HumanBodyBones.LeftHand, cal.lHandLocalScale);
+                    ApplyBoneScale(rig, HumanBodyBones.RightHand, cal.rHandLocalScale);
+                    if (cal.staticFingerPoses != null)
+                    {
+                        for (int i = 0; i < cal.staticFingerPoses.Length; i++)
+                        {
+                            if (rig.fingerBones.TryGetValue(cal.staticFingerPoses[i].bone, out Transform ft) && ft != null)
+                                ft.localRotation = cal.staticFingerPoses[i].localRotation;
+                        }
+                    }
+                    rig.lastStaticEntryKey = entryKey;
+                }
+
+                // Apply C1 cubic-interpolated root & body/spine/leg/arm poses in steady frame so Partner stays 100% stationary!
+                Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac);
+                Quaternion rootRotLocal = EvalCatmullRomQuat(frM1.partnerRootLocalRot, fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, fr2.partnerRootLocalRot, frac);
+                rig.partnerInstance.transform.SetPositionAndRotation(
+                    steadyOrigW + steadyRotW * rootPosLocal,
+                    steadyRotW * rootRotLocal);
+                rig.partnerInstance.transform.localScale = Vector3.one;
+
+                ApplyLocalPos(rig, 0, EvalCatmullRomVec3(frM1.hipsLocalPos, fr0.hipsLocalPos, fr1.hipsLocalPos, fr2.hipsLocalPos, frac));
+                ApplyLocalPos(rig, 1, EvalCatmullRomVec3(frM1.spineLocalPos, fr0.spineLocalPos, fr1.spineLocalPos, fr2.spineLocalPos, frac));
+                ApplyLocalPos(rig, 2, EvalCatmullRomVec3(frM1.chestLocalPos, fr0.chestLocalPos, fr1.chestLocalPos, fr2.chestLocalPos, frac));
+                ApplyLocalPos(rig, 3, EvalCatmullRomVec3(frM1.upperChestLocalPos, fr0.upperChestLocalPos, fr1.upperChestLocalPos, fr2.upperChestLocalPos, frac));
+                ApplyLocalPos(rig, 4, EvalCatmullRomVec3(frM1.neckLocalPos, fr0.neckLocalPos, fr1.neckLocalPos, fr2.neckLocalPos, frac));
+
+                int rotCnt = Mathf.Min(
+                    BodyBoneOrder.Length,
+                    Mathf.Min(fr0.bodyBoneLocalRots != null ? fr0.bodyBoneLocalRots.Length : 0,
+                              fr1.bodyBoneLocalRots != null ? fr1.bodyBoneLocalRots.Length : 0));
+                bool all4Rots = frM1.bodyBoneLocalRots != null && frM1.bodyBoneLocalRots.Length >= rotCnt &&
+                                fr2.bodyBoneLocalRots != null && fr2.bodyBoneLocalRots.Length >= rotCnt;
+                for (int bi = 0; bi < rotCnt; bi++)
+                {
+                    Transform bt = rig.bodyBones[bi];
+                    if (bt == null) continue;
+                    bt.localRotation = all4Rots
+                        ? EvalCatmullRomQuat(frM1.bodyBoneLocalRots[bi], fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], fr2.bodyBoneLocalRots[bi], frac)
+                        : Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
+                }
+
+                // 2b) Scene 1 live nipple-center coaxial alignment:
+                //     Use the exact curved visual shaft geometry so the naturally-bent shaft passes dead-center
+                //     through the live anatomical nipple apex while keeping UpperChest/Neck/Hands locked at 0.00mm
+                //     and both feet planted flat on the floor at 0.00mm slide (zero J-hook over-bend!).
+                float trackWeight = enableLiveNippleCenterTracking ? (1f - Mathf.SmoothStep(0f, 0.35f, wFactor)) : 0f;
+                CleavageSocketMode nipMode = cal.isLeftBreast ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
+                if (_plugVisualCtrl == null) _plugVisualCtrl = GetComponent<RuntimePlugVisualController>();
+                if (trackWeight > 1e-4f && gpz != null &&
+                    gpz.GetLiveCleavageSocketWorld(nipMode, out Vector3 liveNipW, out _) &&
+                    TryComputePartnerPubicAnchor(rig, out Vector3 pubicNowW, out Vector3 pelvisFwdW, out Vector3 pelvisUpW))
+                {
+                    LastTrackedNippleWorld = liveNipW;
+                    float rawAx = Vector3.Dot(liveNipW - pubicNowW, plugAxisW);
+                    float diffAx = rawAx - minPubicToNippleAxialMeters;
+                    const float axEps = 0.006f;
+                    float safeAx = minPubicToNippleAxialMeters + 0.5f * (diffAx + Mathf.Sqrt(diffAx * diffAx + axEps * axEps));
+
+                    Vector3 shaftOffsetW;
+                    if (_plugVisualCtrl != null &&
+                        _plugVisualCtrl.TryComputeCurvedShaftPointOffset(pelvisFwdW, pelvisUpW, plugAxisW, cal.plugLengthMeters, safeAx, out Vector3 curvedOffW))
+                    {
+                        shaftOffsetW = curvedOffW;
+                    }
+                    else
+                    {
+                        shaftOffsetW = plugAxisW * safeAx;
+                    }
+
+                    Vector3 idealPubicW = liveNipW - shaftOffsetW;
+                    Vector3 rawDeltaHipsW = idealPubicW - pubicNowW;
+                    float rawMag = rawDeltaHipsW.magnitude;
+                    if (rawMag > 1e-5f)
+                    {
+                        float maxOff = Mathf.Max(0.01f, maxHipTrackOffsetMeters);
+                        float clampedMag = maxOff * (float)Math.Tanh(rawMag / maxOff);
+                        Vector3 appliedDeltaW = rawDeltaHipsW * ((clampedMag / rawMag) * trackWeight);
+                        ApplyCoaxialHipsOffsetLockedUpperAndFeet(rig, appliedDeltaW);
+                        LastCoaxialHipShiftMeters = appliedDeltaW.magnitude;
+                    }
+
+                    // Keep GPZ dent/rod shader 100% coaxial with the live nipple entry along plugAxisW
+                    Vector3 centeredGpzBaseW = liveNipW - plugAxisW * safeAx;
+                    plugBaseW = Vector3.Lerp(plugBaseW, centeredGpzBaseW, trackWeight);
+                }
+
+                // Record live diagnostics
+                Transform hipsT = rig.bodyBones[0];
+                Transform neckT = rig.bodyBones[4];
+                Transform lFootT = rig.bodyBones[8];
+                Transform rFootT = rig.bodyBones[12];
+                if (hipsT != null) LastHipsWorldPos = hipsT.position;
+                if (neckT != null) { LastNeckWorldPos = neckT.position; LastNeckWorldRot = neckT.rotation; }
+                if (lFootT != null) LastLFootWorldPos = lFootT.position;
+                if (rFootT != null) LastRFootWorldPos = rFootT.position;
+            }
+            else
+            {
+                if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
+                    rig.partnerInstance.SetActive(false);
+
+                // Fallback when partner mesh rig is absent: keep GPZ plug line centered on live nipple
+                float trackWeight = enableLiveNippleCenterTracking ? (1f - Mathf.SmoothStep(0f, 0.35f, wFactor)) : 0f;
+                CleavageSocketMode nipMode = cal.isLeftBreast ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
+                if (trackWeight > 1e-4f && gpz != null && gpz.GetLiveCleavageSocketWorld(nipMode, out Vector3 liveNipW, out _))
+                {
+                    LastTrackedNippleWorld = liveNipW;
+                    float ax = Mathf.Max(minPubicToNippleAxialMeters, Vector3.Dot(liveNipW - plugBaseW, plugAxisW));
+                    Vector3 idealBaseW = liveNipW - plugAxisW * ax;
+                    plugBaseW = Vector3.Lerp(plugBaseW, idealBaseW, trackWeight);
+                }
+            }
+
+            // 3) Commit synchronized plug transform & GPZ parameters
             Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
             rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, safeUp));
             LastPlugBaseWorld = plugBaseW;
@@ -1028,123 +1230,201 @@ namespace VRGame.SoftBody
                 }
             }
 
-            // 2) Spawn & pose shared partner rig (keep GameObject active for eye POV/bone tracking; toggle renderers via showPartnerMeshInPlayMode)
-            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
-            if (!wantPartner)
-            {
-                if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
-                    rig.partnerInstance.SetActive(false);
-                ApplyKneel02HeadGaze(rig, liveMillOrigW, liveMillRotW);
-                return;
-            }
-
-            if (rig.partnerInstance == null)
-            {
-                rig.partnerInstance = Instantiate(partnerPrefab);
-                rig.partnerInstance.name = "Kneel02Partner_Runtime";
-                if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
-                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
-                rig.lastAppliedRendererVis = -1;
-                rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
-                rig.fingerBones.Clear();
-                if (rig.partnerAnimator != null)
-                {
-                    rig.partnerAnimator.enabled = false;
-                    for (int bi = 0; bi < BodyBoneOrder.Length; bi++)
-                        rig.bodyBones[bi] = rig.partnerAnimator.GetBoneTransform(BodyBoneOrder[bi]);
-                    for (int fi = 0; fi < FingerBoneOrder.Length; fi++)
-                    {
-                        Transform ft = rig.partnerAnimator.GetBoneTransform(FingerBoneOrder[fi]);
-                        if (ft != null) rig.fingerBones[FingerBoneOrder[fi]] = ft;
-                    }
-                }
-                // Enforce 4-bone skinning on spawned partner renderers
-                var smrs = rig.partnerInstance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-                for (int i = 0; i < smrs.Length; i++)
-                {
-                    if (smrs[i] != null) smrs[i].quality = SkinQuality.Bone4;
-                }
-                rig.lastStaticEntryKey = -1;
-            }
-
-            // Populate exact Neck-anchored offset cache immediately on the spawn frame so Frame 0 already matches 0.00mm!
-            if (!_hasExactOffsetCache[vIdx * 2 + ActiveMotionIndex])
-            {
-                EnsureExactPartnerAnchorOffset(rig, vIdx, 0);
-                EnsureExactPartnerAnchorOffset(rig, vIdx, 1);
-                SyncSteadyMilltinaOffsetIfIdle();
-                ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out steadyDeltaPos, out steadyDeltaRot);
-                steadyOrigW = baseOrigW + baseRotW * steadyDeltaPos;
-                steadyRotW = baseRotW * steadyDeltaRot;
-                liveMillOrigW = transform.position;
-                liveMillRotW = transform.rotation;
-            }
-
-            if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
-            SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
-
-            // Apply static per-entry arm/hand scales & 30 fitted finger poses when variant/motion switches
-            int entryKey = vIdx * 2 + ActiveMotionIndex;
-            if (rig.lastStaticEntryKey != entryKey)
-            {
-                ApplyBoneScale(rig, HumanBodyBones.LeftUpperArm, cal.lUpperArmLocalScale);
-                ApplyBoneScale(rig, HumanBodyBones.LeftLowerArm, cal.lLowerArmLocalScale);
-                ApplyBoneScale(rig, HumanBodyBones.RightUpperArm, cal.rUpperArmLocalScale);
-                ApplyBoneScale(rig, HumanBodyBones.RightLowerArm, cal.rLowerArmLocalScale);
-                ApplyBoneScale(rig, HumanBodyBones.LeftHand, cal.lHandLocalScale);
-                ApplyBoneScale(rig, HumanBodyBones.RightHand, cal.rHandLocalScale);
-                if (cal.staticFingerPoses != null)
-                {
-                    for (int i = 0; i < cal.staticFingerPoses.Length; i++)
-                    {
-                        if (rig.fingerBones.TryGetValue(cal.staticFingerPoses[i].bone, out Transform ft) && ft != null)
-                            ft.localRotation = cal.staticFingerPoses[i].localRotation;
-                    }
-                }
-                rig.lastStaticEntryKey = entryKey;
-            }
-
-            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses in steady frame so Partner stays 100% stationary!
-            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac);
-            Quaternion rootRotLocal = EvalCatmullRomQuat(frM1.partnerRootLocalRot, fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, fr2.partnerRootLocalRot, frac);
-            rig.partnerInstance.transform.SetPositionAndRotation(
-                steadyOrigW + steadyRotW * rootPosLocal,
-                steadyRotW * rootRotLocal);
-            rig.partnerInstance.transform.localScale = Vector3.one;
-
-            ApplyLocalPos(rig, 0, EvalCatmullRomVec3(frM1.hipsLocalPos, fr0.hipsLocalPos, fr1.hipsLocalPos, fr2.hipsLocalPos, frac));
-            ApplyLocalPos(rig, 1, EvalCatmullRomVec3(frM1.spineLocalPos, fr0.spineLocalPos, fr1.spineLocalPos, fr2.spineLocalPos, frac));
-            ApplyLocalPos(rig, 2, EvalCatmullRomVec3(frM1.chestLocalPos, fr0.chestLocalPos, fr1.chestLocalPos, fr2.chestLocalPos, frac));
-            ApplyLocalPos(rig, 3, EvalCatmullRomVec3(frM1.upperChestLocalPos, fr0.upperChestLocalPos, fr1.upperChestLocalPos, fr2.upperChestLocalPos, frac));
-            ApplyLocalPos(rig, 4, EvalCatmullRomVec3(frM1.neckLocalPos, fr0.neckLocalPos, fr1.neckLocalPos, fr2.neckLocalPos, frac));
-
-            int rotCnt = Mathf.Min(
-                BodyBoneOrder.Length,
-                Mathf.Min(fr0.bodyBoneLocalRots != null ? fr0.bodyBoneLocalRots.Length : 0,
-                          fr1.bodyBoneLocalRots != null ? fr1.bodyBoneLocalRots.Length : 0));
-            bool all4Rots = frM1.bodyBoneLocalRots != null && frM1.bodyBoneLocalRots.Length >= rotCnt &&
-                            fr2.bodyBoneLocalRots != null && fr2.bodyBoneLocalRots.Length >= rotCnt;
-            for (int bi = 0; bi < rotCnt; bi++)
-            {
-                Transform bt = rig.bodyBones[bi];
-                if (bt == null) continue;
-                bt.localRotation = all4Rots
-                    ? EvalCatmullRomQuat(frM1.bodyBoneLocalRots[bi], fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], fr2.bodyBoneLocalRots[bi], frac)
-                    : Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
-            }
-
-            // Record live diagnostics
-            Transform hipsT = rig.bodyBones[0];
-            Transform neckT = rig.bodyBones[4];
-            Transform lFootT = rig.bodyBones[8];
-            Transform rFootT = rig.bodyBones[12];
-            if (hipsT != null) LastHipsWorldPos = hipsT.position;
-            if (neckT != null) { LastNeckWorldPos = neckT.position; LastNeckWorldRot = neckT.rotation; }
-            if (lFootT != null) LastLFootWorldPos = lFootT.position;
-            if (rFootT != null) LastRFootWorldPos = rFootT.position;
-
-            // 3) Aim Milltina's Neck + Head smoothly toward the active camera (or partner eyes) using Milltina's live root frame
+            // 4) Aim Milltina's Neck + Head smoothly toward the active camera (or partner eyes) using Milltina's live root frame
             ApplyKneel02HeadGaze(rig, liveMillOrigW, liveMillRotW);
+        }
+
+        private static bool TryComputePartnerPubicAnchor(
+            SharedRuntimeRig rig,
+            out Vector3 anchorPosW,
+            out Vector3 pelvisFwdW,
+            out Vector3 pelvisUpW)
+        {
+            anchorPosW = Vector3.zero;
+            pelvisFwdW = Vector3.forward;
+            pelvisUpW = Vector3.up;
+            if (rig == null || rig.partnerInstance == null || rig.bodyBones == null) return false;
+            Transform hipsT = rig.bodyBones[0];
+            Transform spineT = rig.bodyBones[1];
+            Transform lUL = rig.bodyBones[6];
+            Transform rUL = rig.bodyBones[10];
+            if (hipsT == null || spineT == null || lUL == null || rUL == null) return false;
+
+            Vector3 pRight = rUL.position - lUL.position;
+            if (pRight.sqrMagnitude < 1e-6f) return false;
+            pRight.Normalize();
+            Vector3 thighMid = 0.5f * (lUL.position + rUL.position);
+            Vector3 spineProj = Vector3.ProjectOnPlane(spineT.position - thighMid, pRight);
+            if (spineProj.sqrMagnitude < 1e-6f) return false;
+
+            pelvisUpW = (Quaternion.AngleAxis(PelvisSpinePitchCompDeg, pRight) * spineProj.normalized).normalized;
+            pelvisFwdW = Vector3.Cross(pRight, pelvisUpW).normalized;
+            Vector3 ls = rig.partnerInstance.transform.lossyScale;
+            float pScale = Mathf.Clamp((Mathf.Abs(ls.x) + Mathf.Abs(ls.y) + Mathf.Abs(ls.z)) / 3f, 0.7f, 1.4f);
+            anchorPosW = hipsT.position + pelvisFwdW * (PelvisAnchorForwardMeters * pScale) + pelvisUpW * (PelvisAnchorUpMeters * pScale);
+            return true;
+        }
+
+        /// <summary>
+        /// Shifts partner Hips rigidly by deltaHipsW while keeping the rigid pelvis triangle (lUL, rUL, Spine)
+        /// rotationally invariant, UpperChest/Neck/Head/Shoulders/Arms/Hands locked at 0.00mm world pose,
+        /// and both feet planted flat on the floor at 0.00mm slide via exact pre-shift-pole 2-bone Leg IK.
+        /// </summary>
+        private static void ApplyCoaxialHipsOffsetLockedUpperAndFeet(SharedRuntimeRig rig, Vector3 deltaHipsW)
+        {
+            if (rig == null || rig.bodyBones == null || deltaHipsW.sqrMagnitude < 1e-10f) return;
+            Transform hipsT = rig.bodyBones[0];
+            Transform spineT = rig.bodyBones[1];
+            Transform chestT = rig.bodyBones[2];
+            Transform upperChestT = rig.bodyBones[3];
+            Transform neckT = rig.bodyBones[4];
+            Transform lUL = rig.bodyBones[6];
+            Transform lLL = rig.bodyBones[7];
+            Transform lFoot = rig.bodyBones[8];
+            Transform lToes = rig.bodyBones[9];
+            Transform rUL = rig.bodyBones[10];
+            Transform rLL = rig.bodyBones[11];
+            Transform rFoot = rig.bodyBones[12];
+            Transform rToes = rig.bodyBones[13];
+            Transform lShoulder = rig.bodyBones[14];
+            Transform rShoulder = rig.bodyBones[18];
+            if (hipsT == null || spineT == null) return;
+
+            Transform topLockT = upperChestT != null ? upperChestT : neckT;
+            Vector3 savedTopPos = topLockT != null ? topLockT.position : Vector3.zero;
+            Quaternion savedTopRot = topLockT != null ? topLockT.rotation : Quaternion.identity;
+            Vector3 savedNeckPos = neckT != null ? neckT.position : Vector3.zero;
+            Quaternion savedNeckRot = neckT != null ? neckT.rotation : Quaternion.identity;
+            Vector3 savedLShPos = lShoulder != null ? lShoulder.position : Vector3.zero;
+            Quaternion savedLShRot = lShoulder != null ? lShoulder.rotation : Quaternion.identity;
+            Vector3 savedRShPos = rShoulder != null ? rShoulder.position : Vector3.zero;
+            Quaternion savedRShRot = rShoulder != null ? rShoulder.rotation : Quaternion.identity;
+
+            // Capture exact pre-shift foot poses & knee bend planes (zero knee-swivel jump!)
+            bool hasL = lUL != null && lLL != null && lFoot != null;
+            bool hasR = rUL != null && rLL != null && rFoot != null;
+            Vector3 savedLFootPos = hasL ? lFoot.position : Vector3.zero;
+            Quaternion savedLFootRot = hasL ? lFoot.rotation : Quaternion.identity;
+            Quaternion savedLToesRot = lToes != null ? lToes.localRotation : Quaternion.identity;
+            float l1L = hasL ? Vector3.Distance(lUL.position, lLL.position) : 0f;
+            float l2L = hasL ? Vector3.Distance(lLL.position, lFoot.position) : 0f;
+            Vector3 poleL = Vector3.right;
+            if (hasL)
+            {
+                Vector3 chordL = (lFoot.position - lUL.position).normalized;
+                Vector3 projL = Vector3.ProjectOnPlane(lLL.position - lUL.position, chordL);
+                poleL = projL.sqrMagnitude > 1e-6f ? projL.normalized : Vector3.right;
+            }
+
+            Vector3 savedRFootPos = hasR ? rFoot.position : Vector3.zero;
+            Quaternion savedRFootRot = hasR ? rFoot.rotation : Quaternion.identity;
+            Quaternion savedRToesRot = rToes != null ? rToes.localRotation : Quaternion.identity;
+            float l1R = hasR ? Vector3.Distance(rUL.position, rLL.position) : 0f;
+            float l2R = hasR ? Vector3.Distance(rLL.position, rFoot.position) : 0f;
+            Vector3 poleR = Vector3.left;
+            if (hasR)
+            {
+                Vector3 chordR = (rFoot.position - rUL.position).normalized;
+                Vector3 projR = Vector3.ProjectOnPlane(rLL.position - rUL.position, chordR);
+                poleR = projR.sqrMagnitude > 1e-6f ? projR.normalized : Vector3.left;
+            }
+
+            // 1) Translate Hips rigidly within both planted-leg reach spheres (0.00mm foot slide & invariant pelvis frame!)
+            Vector3 safeDelta = deltaHipsW;
+            float maxLegDistL = hasL ? (l1L + l2L) * 0.9985f : 0f;
+            float maxLegDistR = hasR ? (l1R + l2R) * 0.9985f : 0f;
+            for (int iter = 0; iter < 3; iter++)
+            {
+                if (hasL && maxLegDistL > 0.1f)
+                {
+                    Vector3 vL = (lUL.position + safeDelta) - savedLFootPos;
+                    float dL = vL.magnitude;
+                    if (dL > maxLegDistL && dL > 1e-5f)
+                        safeDelta -= vL * ((dL - maxLegDistL) / dL);
+                }
+                if (hasR && maxLegDistR > 0.1f)
+                {
+                    Vector3 vR = (rUL.position + safeDelta) - savedRFootPos;
+                    float dR = vR.magnitude;
+                    if (dR > maxLegDistR && dR > 1e-5f)
+                        safeDelta -= vR * ((dR - maxLegDistR) / dR);
+                }
+            }
+            hipsT.position += safeDelta;
+
+            // 2) Counter-hinge Spine & Chest to bring UpperChest (and Neck/Arms/Hands) back to exact 0.00mm world pose
+            if (topLockT != null)
+            {
+                static void AimBone(Transform pivot, Transform tip, Vector3 targetPosW, float share, float maxDeg)
+                {
+                    if (pivot == null || tip == null) return;
+                    Vector3 cur = tip.position - pivot.position;
+                    Vector3 des = targetPosW - pivot.position;
+                    if (cur.sqrMagnitude < 1e-6f || des.sqrMagnitude < 1e-6f) return;
+                    Quaternion q = Quaternion.FromToRotation(cur.normalized, des.normalized);
+                    q.ToAngleAxis(out float deg, out Vector3 ax);
+                    if (deg > 180f) deg -= 360f;
+                    if (float.IsNaN(ax.x) || ax.sqrMagnitude < 1e-6f || Mathf.Abs(deg) < 1e-4f) return;
+                    pivot.rotation = Quaternion.AngleAxis(Mathf.Clamp(deg * share, -maxDeg, maxDeg), ax.normalized) * pivot.rotation;
+                }
+
+                if (chestT != null)
+                {
+                    AimBone(spineT, topLockT, savedTopPos, 0.55f, 16f);
+                    AimBone(chestT, topLockT, savedTopPos, 1.00f, 16f);
+                    // Absorb tiny residual ONLY on Chest & UpperChest (NEVER move spineT.position so pelvis triangle stays exact!)
+                    Vector3 rem = savedTopPos - topLockT.position;
+                    if (rem.sqrMagnitude > 1e-10f)
+                    {
+                        chestT.position += rem * 0.50f;
+                        topLockT.position = savedTopPos;
+                    }
+                }
+                else
+                {
+                    AimBone(spineT, topLockT, savedTopPos, 1.00f, 18f);
+                    topLockT.position = savedTopPos;
+                }
+                topLockT.rotation = savedTopRot;
+
+                // Ensure Neck & Shoulders remain 0.00mm locked even if rig hierarchy parents them to Chest instead of UpperChest
+                if (neckT != null && neckT != topLockT && Vector3.SqrMagnitude(neckT.position - savedNeckPos) > 1e-8f)
+                    neckT.SetPositionAndRotation(savedNeckPos, savedNeckRot);
+                if (lShoulder != null && Vector3.SqrMagnitude(lShoulder.position - savedLShPos) > 1e-8f)
+                    lShoulder.SetPositionAndRotation(savedLShPos, savedLShRot);
+                if (rShoulder != null && Vector3.SqrMagnitude(rShoulder.position - savedRShPos) > 1e-8f)
+                    rShoulder.SetPositionAndRotation(savedRShPos, savedRShRot);
+            }
+
+            // 3) Re-solve both legs via analytical 2-bone IK preserving exact pre-shift knee planes & 0.00mm foot plant
+            static void SolveLegExact(
+                Transform ul, Transform ll, Transform ft, Transform toes,
+                Vector3 ftTgtPos, Quaternion ftTgtRot, Quaternion toesLocRot,
+                float l1, float l2, Vector3 kneePoleW)
+            {
+                if (l1 < 0.05f || l2 < 0.05f) return;
+                Vector3 H = ul.position;
+                Vector3 toF = ftTgtPos - H;
+                float rawDist = toF.magnitude;
+                float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.02f, (l1 + l2) * 0.9995f);
+                Vector3 u = rawDist > 1e-5f ? (toF / rawDist) : Vector3.down;
+                float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+                float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+                Vector3 v = Vector3.ProjectOnPlane(kneePoleW, u);
+                if (v.sqrMagnitude < 1e-6f) v = Vector3.back;
+                v.Normalize();
+                Vector3 K = H + u * (l1 * cosA) + v * (l1 * sinA);
+
+                Vector3 curThigh = (ll.position - ul.position).normalized;
+                ul.rotation = Quaternion.FromToRotation(curThigh, (K - H).normalized) * ul.rotation;
+                Vector3 curShin = (ft.position - ll.position).normalized;
+                ll.rotation = Quaternion.FromToRotation(curShin, (H + u * d - K).normalized) * ll.rotation;
+                ft.rotation = ftTgtRot;
+                if (toes != null) toes.localRotation = toesLocRot;
+            }
+
+            if (hasL) SolveLegExact(lUL, lLL, lFoot, lToes, savedLFootPos, savedLFootRot, savedLToesRot, l1L, l2L, poleL);
+            if (hasR) SolveLegExact(rUL, rLL, rFoot, rToes, savedRFootPos, savedRFootRot, savedRToesRot, l1R, l2R, poleR);
         }
 
         private void ApplyKneel02HeadGaze(SharedRuntimeRig rig, Vector3 baseOrigW, Quaternion baseRotW)

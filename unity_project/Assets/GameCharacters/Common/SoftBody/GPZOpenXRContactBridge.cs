@@ -1212,49 +1212,145 @@ namespace VRGame.SoftBody
                 var verts = tmpBake.vertices;
                 var norms = tmpBake.normals;
                 var l2w = bodySkinnedMesh.transform.localToWorldMatrix;
-                float bestZL = -999f, bestZR = -999f;
-                int bestIdxL = -1, bestIdxR = -1;
 
-                for (int i = 0; i < verts.Length && i < bws.Length; i++)
+                // Prefer exact anatomical nipple vertices from (No bra)Nipple_ON blendshape deltas
+                // so the calibrated socket aligns to the true nipple center rather than a single drifted +Z vertex.
+                int nipBsIdx = -1;
+                for (int bsi = 0; bsi < mesh.blendShapeCount; bsi++)
                 {
-                    var bw = bws[i];
-                    float wL = (setL.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setL.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
-                             + (setL.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setL.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
-                    float wR = (setR.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setR.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
-                             + (setR.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setR.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
-                    if (wL >= 0.35f && wR < 0.05f)
+                    string bsName = mesh.GetBlendShapeName(bsi);
+                    if (string.Equals(bsName, "(No bra)Nipple_ON", StringComparison.OrdinalIgnoreCase))
                     {
-                        Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
-                        float cz = chest.InverseTransformPoint(wp).z;
-                        if (cz > bestZL) { bestZL = cz; bestIdxL = i; nipLW = wp; }
+                        nipBsIdx = bsi;
+                        break;
                     }
-                    else if (wR >= 0.35f && wL < 0.05f)
+                    if (nipBsIdx < 0 && bsName.IndexOf("Nipple_ON", StringComparison.OrdinalIgnoreCase) >= 0)
+                        nipBsIdx = bsi;
+                }
+
+                bool usedNippleBsL = false, usedNippleBsR = false;
+                if (nipBsIdx >= 0)
+                {
+                    var dv = new Vector3[mesh.vertexCount];
+                    mesh.GetBlendShapeFrameVertices(nipBsIdx, 0, dv, null, null);
+                    var nipIdxL = new List<int>(256);
+                    var nipIdxR = new List<int>(256);
+                    float maxCzL = float.MinValue, maxCzR = float.MinValue;
+                    for (int i = 0; i < verts.Length && i < bws.Length && i < dv.Length; i++)
                     {
-                        Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
-                        float cz = chest.InverseTransformPoint(wp).z;
-                        if (cz > bestZR) { bestZR = cz; bestIdxR = i; nipRW = wp; }
+                        if (dv[i].sqrMagnitude <= 1e-8f) continue;
+                        var bw = bws[i];
+                        float wL = (setL.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setL.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (setL.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setL.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wR = (setR.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setR.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (setR.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setR.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (wL >= 0.35f && wR < 0.05f)
+                        {
+                            nipIdxL.Add(i);
+                            float cz = chest.InverseTransformPoint(l2w.MultiplyPoint3x4(verts[i])).z;
+                            if (cz > maxCzL) maxCzL = cz;
+                        }
+                        else if (wR >= 0.35f && wL < 0.05f)
+                        {
+                            nipIdxR.Add(i);
+                            float cz = chest.InverseTransformPoint(l2w.MultiplyPoint3x4(verts[i])).z;
+                            if (cz > maxCzR) maxCzR = cz;
+                        }
+                    }
+
+                    if (nipIdxL.Count > 0)
+                    {
+                        Vector3 capSum = Vector3.zero, capNrm = Vector3.zero;
+                        int capCnt = 0;
+                        for (int k = 0; k < nipIdxL.Count; k++)
+                        {
+                            int vi = nipIdxL[k];
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                            if (chest.InverseTransformPoint(wp).z >= maxCzL - 0.004f)
+                            {
+                                capSum += wp;
+                                capNrm += l2w.MultiplyVector(norms[vi]).normalized;
+                                capCnt++;
+                            }
+                        }
+                        if (capCnt > 0)
+                        {
+                            nipLW = capSum / capCnt;
+                            Vector3 avgN = capNrm.sqrMagnitude > 1e-6f ? capNrm.normalized : chest.forward;
+                            nrmLW = Vector3.Slerp(chest.forward, avgN, 0.55f).normalized;
+                            usedNippleBsL = true;
+                        }
+                    }
+                    if (nipIdxR.Count > 0)
+                    {
+                        Vector3 capSum = Vector3.zero, capNrm = Vector3.zero;
+                        int capCnt = 0;
+                        for (int k = 0; k < nipIdxR.Count; k++)
+                        {
+                            int vi = nipIdxR[k];
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                            if (chest.InverseTransformPoint(wp).z >= maxCzR - 0.004f)
+                            {
+                                capSum += wp;
+                                capNrm += l2w.MultiplyVector(norms[vi]).normalized;
+                                capCnt++;
+                            }
+                        }
+                        if (capCnt > 0)
+                        {
+                            nipRW = capSum / capCnt;
+                            Vector3 avgN = capNrm.sqrMagnitude > 1e-6f ? capNrm.normalized : chest.forward;
+                            nrmRW = Vector3.Slerp(chest.forward, avgN, 0.55f).normalized;
+                            usedNippleBsR = true;
+                        }
                     }
                 }
-                if (bestIdxL >= 0)
+
+                if (!usedNippleBsL || !usedNippleBsR)
                 {
-                    Vector3 wn = l2w.MultiplyVector(norms[bestIdxL]).normalized;
-                    nrmLW = Vector3.Slerp(chest.forward, wn, 0.55f).normalized;
-                }
-                if (bestIdxR >= 0)
-                {
-                    Vector3 wn = l2w.MultiplyVector(norms[bestIdxR]).normalized;
-                    nrmRW = Vector3.Slerp(chest.forward, wn, 0.55f).normalized;
+                    float bestZL = -999f, bestZR = -999f;
+                    int bestIdxL = -1, bestIdxR = -1;
+
+                    for (int i = 0; i < verts.Length && i < bws.Length; i++)
+                    {
+                        var bw = bws[i];
+                        float wL = (setL.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setL.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (setL.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setL.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wR = (setR.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (setR.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (setR.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (setR.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (!usedNippleBsL && wL >= 0.35f && wR < 0.05f)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
+                            float cz = chest.InverseTransformPoint(wp).z;
+                            if (cz > bestZL) { bestZL = cz; bestIdxL = i; nipLW = wp; }
+                        }
+                        else if (!usedNippleBsR && wR >= 0.35f && wL < 0.05f)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
+                            float cz = chest.InverseTransformPoint(wp).z;
+                            if (cz > bestZR) { bestZR = cz; bestIdxR = i; nipRW = wp; }
+                        }
+                    }
+                    if (!usedNippleBsL && bestIdxL >= 0)
+                    {
+                        Vector3 wn = l2w.MultiplyVector(norms[bestIdxL]).normalized;
+                        nrmLW = Vector3.Slerp(chest.forward, wn, 0.55f).normalized;
+                    }
+                    if (!usedNippleBsR && bestIdxR >= 0)
+                    {
+                        Vector3 wn = l2w.MultiplyVector(norms[bestIdxR]).normalized;
+                        nrmRW = Vector3.Slerp(chest.forward, wn, 0.55f).normalized;
+                    }
                 }
                 DestroyImmediate(tmpBake);
             }
 
-            bool useTipAnchor = softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
-            Transform anchorL = (useTipAnchor && softBody.breastTipLeft != null) ? softBody.breastTipLeft : bL;
-            Transform anchorR = (useTipAnchor && softBody.breastTipRight != null) ? softBody.breastTipRight : bR;
-            _nippleLeftPosLocal = anchorL.InverseTransformPoint(nipLW);
-            _nippleLeftOutNrmLocal = anchorL.InverseTransformDirection(nrmLW).normalized;
-            _nippleRightPosLocal = anchorR.InverseTransformPoint(nipRW);
-            _nippleRightOutNrmLocal = anchorR.InverseTransformDirection(nrmRW).normalized;
+            // Anatomical nipple vertices on Milltina_body are weighted 100% to Breast_L / Breast_R (0% on tip bones),
+            // so anchoring directly to bL / bR tracks the live skinned nipple center to <0.2mm across all 3 variants.
+            _nippleLeftPosLocal = bL.InverseTransformPoint(nipLW);
+            _nippleLeftOutNrmLocal = bL.InverseTransformDirection(nrmLW).normalized;
+            _nippleRightPosLocal = bR.InverseTransformPoint(nipRW);
+            _nippleRightOutNrmLocal = bR.InverseTransformDirection(nrmRW).normalized;
             _nipplesCalibrated = true;
             _nipplesCalibratedShape = softBody.bodyShape;
         }
@@ -1490,14 +1586,11 @@ namespace VRGame.SoftBody
             {
                 CalibrateNippleSockets(false);
                 bool isLeftNip = mode == CleavageSocketMode.NippleLeft;
-                bool useTipAnchor = softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
-                Transform bRoot = isLeftNip ? softBody.breastLeft : softBody.breastRight;
-                Transform bTip = isLeftNip ? softBody.breastTipLeft : softBody.breastTipRight;
-                Transform b = (useTipAnchor && bTip != null) ? bTip : bRoot;
+                Transform b = isLeftNip ? softBody.breastLeft : softBody.breastRight;
                 if (b == null) return false;
                 entranceWorld = b.TransformPoint(isLeftNip ? _nippleLeftPosLocal : _nippleRightPosLocal);
                 Vector3 outNrmW = b.TransformDirection(isLeftNip ? _nippleLeftOutNrmLocal : _nippleRightOutNrmLocal).normalized;
-                // Keep insertion axis smooth & aligned mostly horizontal/straight into the right breast
+                // Keep insertion axis smooth & aligned mostly horizontal/straight into the target breast
                 insertDirWorld = (-outNrmW).normalized;
                 return true;
             }
@@ -1861,7 +1954,7 @@ namespace VRGame.SoftBody
                 if (enableSoftPlugTilt)
                 {
                     Vector3 toSock = socketWorld - worldPlugTransform.position;
-                    if (toSock.sqrMagnitude > 1e-6f)
+                    if (toSock.sqrMagnitude > 1e-6f && Vector3.Dot(toSock, worldPlugTransform.forward) > 0.01f)
                     {
                         Quaternion desiredRot = Quaternion.LookRotation(toSock.normalized, Vector3.up);
                         worldPlugTransform.rotation = Quaternion.Slerp(worldPlugTransform.rotation, desiredRot, 0.25f);

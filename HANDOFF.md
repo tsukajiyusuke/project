@@ -24,6 +24,9 @@
       - 初期シーン・モーション（Scene 2 膝上 M1 `PZ1_Lap_001`）・初期体型（`Cow100`）・初期衣装（`cap` OFF）・初期髪型のみ残し、他20モーション・追加衣装4種・追加髪型5種・未使用パートナー5種・未使用 HeightMap を物理除外。
       - ボイスは `VoiceCategory.Idling` のみ残し、他全ボイス＆Cum 演出＆カウントダウン HUD＆`subtitles/ja.json` セリフを物理除外。
       - PC/VR の速度変更・シーン/モーション切替・Cum 発射/消去の入力をすべて無効化し、`VrControllerGuideUi`（メニュー閉時）からもオミット機能を削除（左手2行：グリップ・スティック押込／右手3行：グリップ・スティック・ホーム長押し）。
+  - **Scene 1（ニプル `Kneel02`）3体型×全周期 プラグ先端中心追従補正（`Cow0` / `Cow100` / `PlusXL` × M0右/M1左）**:
+    - `GPZOpenXRContactBridge.CalibrateNippleSockets` を `(No bra)Nipple_ON` 実乳首頂点キャップ重心＋`Breast_L/R`（ウェイト `1.00`）剛体アンカーへ高精度化（`sockVsNip: 2.2–2.7mm -> 0.2–0.8mm`）。
+    - `RuntimePlugVisualController.TryComputeCurvedShaftPointOffset`（3ボーン自然屈曲シャフトの湾曲弓オフセット純粋計算）と `Kneel02PartnerController` の実時間骨盤同軸追従（`UpperChest/Neck/両手/30指 0.00mm` 固定＋2ボーン脚IK球面ガード `footSlide <= 0.49mm`＋引き抜き遷移スムーズ減衰）を実装し、全3体型×M0/M1 全周期で実プラグ軸誤差 **`14.0–29.6mm -> 0.3–0.7mm`**（最大 `1.4mm`）・GPZ 凹み軸誤差 **`11.5–22.8mm -> 0.2–0.7mm`** へ改善（他シーン0/2/3/4完全無影響）。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Quest 3 ビルド・診断・モバイルシェーダ最適化**:
@@ -44,7 +47,8 @@
   - `unity_project/Assets/Scripts/Playable/PlayableCumEffectController.cs`, `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.CumEffect.cs`
   - `unity_project/Assets/Shaders/VRGame_CumLiquidParticle.shader`, `unity_project/Assets/GameCharacters/Common/Cum/*`
 - **その他主要ランタイム・エディタツール・索引**:
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/{GPZOpenXRContactBridge.cs,RuntimePlugVisualController.cs,RuntimeBodyMosaicSync.cs}`
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/{GPZOpenXRContactBridge.cs,Kneel02PartnerController.cs,RuntimePlugVisualController.cs,RuntimeBodyMosaicSync.cs}`
+  - `unity_project/Assets/Editor/PipelineTools/PlugModelImportTool.cs`
   - `unity_project/Assets/UI/Scripts/{AutoTransitionController,DesktopOrbitCameraRig,VrControllerGuideUi,UiLocalizationManager,VoiceSubtitleHud}.cs`, `unity_project/Assets/Scripts/MfpBridge/{MfpAxis,MfpOfsWebSocketServer,MfpTCodeUdpReceiver,IntifaceButtplugClient,MfpAnimationBridge}.cs`, `unity_project/Assets/StreamingAssets/Localization/README_LOCALIZATION.txt`, `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`, `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
   - `references/cli_tools.md`
 
@@ -55,7 +59,7 @@
   - モバイル用シェーダ軽量化は必ず `#if defined(SHADER_API_MOBILE)` で厳格分離し PC/PCVR をビット同一維持する。**`custom_insert.hlsl` のモバイル除外は必ず各関数本体内の `#if defined(SHADER_API_MOBILE) ... #else ... #endif` で行う**（`GPZ_USE_OCC` 等のトップレベル `#if/#else` ブロック追加は `UnityShaderCompiler.exe` の `0xc00000fd` スタックオーバーフローを誘発する）。
   - Quest 3 実機ログは `/sdcard/Android/data/com.bakunyu.PzSim/files/q3_boot.log`（通常起動時はバイセクト無効、`enable_bisect.txt` を置いた場合のみ段階バイセクト実行）、外部ローカライズ格納先は `/sdcard/Android/data/com.bakunyu.PzSim/files/Localization/`。ADB パス: `D:\vr-workspace\u\6000.3.30f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe`。
   - Quest 3 単体版では連動機器機能（MFP / Intiface）を完全オミットし、Tab 3 の「品質」「連動機器」の2行を非表示＆自動レイアウト詰めする（PC/PCVR は従来通り表示・動作）。
-  - 現在 Unity プロジェクトのアクティブビルドターゲットは `StandaloneWindows64`（PC 向けは `Mono2x`［Windows IL2CPP 未導入環境のため］＋`-Graphics` 付与で URP RenderGraph 0 エラービルド、Quest 3 向けは `IL2CPP / ARM64` 維持）。
+  - 現在 Unity プロジェクトのアクティブビルドターゲットは `Android`（PC 向けは `Mono2x`［Windows IL2CPP 未導入環境のため］＋`-Graphics` 付与で URP RenderGraph 0 エラービルド、Quest 3 向けは `IL2CPP / ARM64` 維持）。
 - **プレビュー・表示・シーン固有仕様**:
   - プレビュー画像・動画は **Discord のみ**（`scripts/notify_mobile.py`）へ送信し、チャット本文へ Markdown 画像を埋め込まない。
   - Tab 3「パートナー表示」を半透明/非表示にしても、**実モデルプラグ（`RuntimePlugVisualController`）は常に通常（不透明）維持**。
