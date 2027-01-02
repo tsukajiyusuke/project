@@ -118,6 +118,7 @@ namespace VRGame.Editor.PipelineTools
             PlayerSettings.productName = QuestProductName;
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, QuestAndroidPackageId);
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, QuestAndroidPackageId);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
             EnsureDefineSymbol(NamedBuildTarget.Standalone, LilToonDisableOptimizationSymbol, out string standaloneSymbols);
 
             var perTarget = LoadXrGeneralSettingsPerBuildTarget();
@@ -348,6 +349,9 @@ namespace VRGame.Editor.PipelineTools
                     throw new InvalidOperationException("Failed to switch active build target to StandaloneWindows64.");
             }
 
+            if (PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x)
+                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+
             string[] scenes = EditorBuildSettings.scenes
                 .Where(s => s != null && s.enabled && !string.IsNullOrEmpty(s.path))
                 .Select(s => s.path)
@@ -362,7 +366,8 @@ namespace VRGame.Editor.PipelineTools
                 locationPathName = absExePath,
                 target = BuildTarget.StandaloneWindows64,
                 targetGroup = BuildTargetGroup.Standalone,
-                options = options
+                options = options,
+                extraScriptingDefines = new[] { LilToonDisableOptimizationSymbol }
             };
 
             Debug.Log($"PC_BUILD: Starting StandaloneWindows64 build out='{absExePath}' scenes=[{string.Join(",", scenes)}] devBuild={devBuild}");
@@ -372,18 +377,22 @@ namespace VRGame.Editor.PipelineTools
             bool exeExists = File.Exists(absExePath);
             string siblingReadmePath = Path.Combine(outDir ?? string.Empty, UiLocalizationManager.ReadmeFileName);
             bool siblingReadmeExists = File.Exists(siblingReadmePath);
+            double totalMb = Directory.Exists(outDir)
+                ? Directory.GetFiles(outDir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) / (1024.0 * 1024.0)
+                : 0.0;
             bool pass = summary.result == BuildResult.Succeeded && summary.totalErrors == 0 && exeExists && siblingReadmeExists;
 
             Debug.Log(
                 $"PC_BUILD: result={summary.result} errors={summary.totalErrors} warnings={summary.totalWarnings} " +
                 $"timeSec={summary.totalTime.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture)} " +
-                $"exeExists={exeExists} siblingReadmeExists={siblingReadmeExists}");
+                $"exeExists={exeExists} totalMb={totalMb.ToString("F1", CultureInfo.InvariantCulture)} siblingReadmeExists={siblingReadmeExists}");
             Debug.Log(
                 $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                 $"\"result\":\"{summary.result}\"," +
                 $"\"errors\":{summary.totalErrors}," +
                 $"\"warnings\":{summary.totalWarnings}," +
                 $"\"exe_exists\":{exeExists.ToString().ToLowerInvariant()}," +
+                $"\"total_mb\":{totalMb.ToString("F1", CultureInfo.InvariantCulture)}," +
                 $"\"sibling_readme_exists\":{siblingReadmeExists.ToString().ToLowerInvariant()}," +
                 $"\"time_sec\":{summary.totalTime.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture)}," +
                 $"\"exe_path\":\"{absExePath.Replace("\\", "\\\\")}\"}}");

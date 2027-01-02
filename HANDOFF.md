@@ -55,7 +55,7 @@
   - モバイル用シェーダ軽量化は必ず `#if defined(SHADER_API_MOBILE)` で厳格分離し PC/PCVR をビット同一維持する。**`custom_insert.hlsl` のモバイル除外は必ず各関数本体内の `#if defined(SHADER_API_MOBILE) ... #else ... #endif` で行う**（`GPZ_USE_OCC` 等のトップレベル `#if/#else` ブロック追加は `UnityShaderCompiler.exe` の `0xc00000fd` スタックオーバーフローを誘発する）。
   - Quest 3 実機ログは `/sdcard/Android/data/com.bakunyu.PzSim/files/q3_boot.log`（通常起動時はバイセクト無効、`enable_bisect.txt` を置いた場合のみ段階バイセクト実行）、外部ローカライズ格納先は `/sdcard/Android/data/com.bakunyu.PzSim/files/Localization/`。ADB パス: `D:\vr-workspace\u\6000.3.30f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe`。
   - Quest 3 単体版では連動機器機能（MFP / Intiface）を完全オミットし、Tab 3 の「品質」「連動機器」の2行を非表示＆自動レイアウト詰めする（PC/PCVR は従来通り表示・動作）。
-  - 現在 Unity プロジェクトのアクティブビルドターゲットは `Android`（PC 向け GPU 検証や Standalone ビルド時は必要に応じて切替）。
+  - 現在 Unity プロジェクトのアクティブビルドターゲットは `StandaloneWindows64`（PC 向けは `Mono2x`［Windows IL2CPP 未導入環境のため］＋`-Graphics` 付与で URP RenderGraph 0 エラービルド、Quest 3 向けは `IL2CPP / ARM64` 維持）。
 - **プレビュー・表示・シーン固有仕様**:
   - プレビュー画像・動画は **Discord のみ**（`scripts/notify_mobile.py`）へ送信し、チャット本文へ Markdown 画像を埋め込まない。
   - Tab 3「パートナー表示」を半透明/非表示にしても、**実モデルプラグ（`RuntimePlugVisualController`）は常に通常（不透明）維持**。
@@ -75,8 +75,8 @@
    - **Cum 配線＆14項目定量検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.WireAndVerifyCumEffectBatch -MethodArgs "-diagnoseOnly","true" -Pattern "RESULT_JSON:,CUM_EFFECT_"`
    - **Quest 3 ビルド設定検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.ConfigureQuest3BuildSettingsBatch -Pattern "QUEST_BUILD_CFG:,RESULT_JSON:"`
    - **PC ビルド＆起動ダイアログ検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.VerifyPcBuildAndStartupLauncherBatch -Pattern "PC_STARTUP_VERIFY:,RESULT_JSON:"`
-   - **PC ビルド出力**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildPcStandaloneBatch -Pattern "PC_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/pc/PzSim.exe`＋同階層 `README_LOCALIZATION.txt`）
+   - **PC ビルド出力**: `.\scripts\unity_batch.ps1 -Graphics -Method SettingsUiSetupTool.BuildPcStandaloneBatch -Pattern "PC_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/pc/PzSim.exe`＋同階層 `README_LOCALIZATION.txt`）
    - **体験版（PzSimDemo）定量＆依存グラフ検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.VerifyDemoEditionBatch -Pattern "DEMO_VERIFY:,DEMO_VERIFY_ERROR:,RESULT_JSON:"`
-   - **体験版 PC ビルド**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildDemoPcBatch -Pattern "DEMO_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/demo_pc/PzSimDemo.exe`）
+   - **体験版 PC ビルド**: `.\scripts\unity_batch.ps1 -Graphics -Method SettingsUiSetupTool.BuildDemoPcBatch -Pattern "DEMO_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/demo_pc/PzSimDemo.exe`）
    - **体験版 Quest 3 APK ビルド**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildDemoQuest3ApkBatch -Pattern "DEMO_BUILD:,RESULT_JSON:"`（出力: `work_unity/builds/PzSimDemo.apk`）
    - **その他機能検証**: `ApplyPartnerDisplayAndQualityDefaultBatch` / `VerifyExternalUiLocalizationBatch` / `SetupPlugMosaicBatch` / `SetupMilltinaCrotchMosaicBatch` / `VerifyAutoTransitionLockAndShuffleBatch`（詳細は `references/cli_tools.md` 索引参照）。

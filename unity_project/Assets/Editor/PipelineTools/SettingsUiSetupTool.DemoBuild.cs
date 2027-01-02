@@ -346,13 +346,13 @@ namespace VRGame.Editor.PipelineTools
                     File.WriteAllText(subtitlesAbsPath, demoSubJson, new UTF8Encoding(false));
                 }
 
-                // Apply Demo identity & PZSIM_TRIAL define symbol
+                // Apply Demo identity (use BuildPlayerOptions.extraScriptingDefines for PZSIM_TRIAL so Editor never reloads mid-batch)
                 PlayerSettings.companyName = DemoEditionPolicy.DemoCompanyName;
                 PlayerSettings.productName = DemoEditionPolicy.DemoProductName;
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, DemoEditionPolicy.DemoPackageId);
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, DemoEditionPolicy.DemoPackageId);
-                EnsureDefineSymbol(NamedBuildTarget.Android, DemoEditionPolicy.DefineSymbol, out _);
-                EnsureDefineSymbol(NamedBuildTarget.Standalone, DemoEditionPolicy.DefineSymbol, out _);
+                if (target == BuildTarget.StandaloneWindows64)
+                    PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
                 EnsureDefineSymbol(NamedBuildTarget.Android, LilToonDisableOptimizationSymbol, out _);
                 EnsureDefineSymbol(NamedBuildTarget.Standalone, LilToonDisableOptimizationSymbol, out _);
 
@@ -364,7 +364,8 @@ namespace VRGame.Editor.PipelineTools
                     locationPathName = absOutPath,
                     target = target,
                     targetGroup = targetGroup,
-                    options = devBuild ? BuildOptions.Development : BuildOptions.None
+                    options = devBuild ? BuildOptions.Development : BuildOptions.None,
+                    extraScriptingDefines = new[] { DemoEditionPolicy.DefineSymbol, LilToonDisableOptimizationSymbol }
                 };
 
                 Debug.Log(
@@ -375,15 +376,27 @@ namespace VRGame.Editor.PipelineTools
                 BuildReport report = BuildPipeline.BuildPlayer(buildOpts);
                 BuildSummary summary = report.summary;
                 bool outExists = File.Exists(absOutPath);
-                double outMb = outExists ? new FileInfo(absOutPath).Length / (1024.0 * 1024.0) : 0.0;
+                double outMb = target == BuildTarget.Android
+                    ? (outExists ? new FileInfo(absOutPath).Length / (1024.0 * 1024.0) : 0.0)
+                    : (Directory.Exists(outDir)
+                        ? Directory.GetFiles(outDir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) / (1024.0 * 1024.0)
+                        : 0.0);
                 bool siblingReadmeOk = target == BuildTarget.Android ||
                                        File.Exists(Path.Combine(outDir ?? string.Empty, UiLocalizationManager.ReadmeFileName));
-                bool pass = summary.result == BuildResult.Succeeded && summary.totalErrors == 0 && outExists && siblingReadmeOk;
+                bool subtitlesStrippedOk = true;
+                if (target != BuildTarget.Android && !string.IsNullOrEmpty(outDir))
+                {
+                    string exeStem = Path.GetFileNameWithoutExtension(absOutPath);
+                    string builtSubPath = Path.Combine(outDir, exeStem + "_Data", "StreamingAssets", "Localization", "subtitles", "ja.json");
+                    if (File.Exists(builtSubPath))
+                        subtitlesStrippedOk = File.ReadAllText(builtSubPath, Encoding.UTF8).Contains("\"subtitles\": {}");
+                }
+                bool pass = summary.result == BuildResult.Succeeded && summary.totalErrors == 0 && outExists && siblingReadmeOk && subtitlesStrippedOk;
 
                 Debug.Log(
                     $"DEMO_BUILD: target={target} result={summary.result} errors={summary.totalErrors} warnings={summary.totalWarnings} " +
                     $"timeSec={summary.totalTime.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture)} " +
-                    $"outExists={outExists} outMb={outMb.ToString("F1", CultureInfo.InvariantCulture)} siblingReadmeOk={siblingReadmeOk}");
+                    $"outExists={outExists} totalMb={outMb.ToString("F1", CultureInfo.InvariantCulture)} siblingReadmeOk={siblingReadmeOk} subtitlesStrippedOk={subtitlesStrippedOk}");
                 Debug.Log(
                     $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                     $"\"target\":\"{target}\"," +
@@ -393,12 +406,13 @@ namespace VRGame.Editor.PipelineTools
                     $"\"errors\":{summary.totalErrors}," +
                     $"\"warnings\":{summary.totalWarnings}," +
                     $"\"out_exists\":{outExists.ToString().ToLowerInvariant()}," +
-                    $"\"out_mb\":{outMb.ToString("F1", CultureInfo.InvariantCulture)}," +
+                    $"\"total_mb\":{outMb.ToString("F1", CultureInfo.InvariantCulture)}," +
                     $"\"sibling_readme_ok\":{siblingReadmeOk.ToString().ToLowerInvariant()}," +
+                    $"\"subtitles_stripped_ok\":{subtitlesStrippedOk.ToString().ToLowerInvariant()}," +
                     $"\"out_path\":\"{absOutPath.Replace("\\", "\\\\")}\"}}");
 
                 if (!pass)
-                    throw new InvalidOperationException($"Demo build ({target}) failed: result={summary.result} errors={summary.totalErrors}");
+                    throw new InvalidOperationException($"Demo build ({target}) failed: result={summary.result} errors={summary.totalErrors} readme={siblingReadmeOk} subStripped={subtitlesStrippedOk}");
             }
             finally
             {
