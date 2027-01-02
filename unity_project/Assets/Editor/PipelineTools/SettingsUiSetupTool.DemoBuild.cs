@@ -46,6 +46,8 @@ namespace VRGame.Editor.PipelineTools
             public string demoScenePath;
             public string keptSceneId;
             public string keptStateName;
+            public string keptAnimClipPath;
+            public string keptPartnerControllerName;
             public int keptAnimClipCount;
             public int keptVoiceClipCount;
             public int keptFunscriptCount;
@@ -82,14 +84,14 @@ namespace VRGame.Editor.PipelineTools
             {
                 // 1. Verify Quest 3 Demo physical staging first (must have 0 Funscript packs)
                 DemoStagingReport questStage = StageDemoSceneAndAssets(BuildTarget.Android);
-                AuditDemoDependencies(questStage.demoScenePath, expectFunscriptCount: 0, errors,
+                AuditDemoDependencies(questStage.demoScenePath, questStage.keptAnimClipPath, expectFunscriptCount: 0, errors,
                     out _, out _, out _, out _, out questFunscriptDeps);
                 questDepsOk = errors.Count == 0 && questFunscriptDeps == 0;
 
                 // 2. Stage PC Demo scene (keeps 1 Funscript pack for initial motion) & audit full dependency graph
                 DemoStagingReport pcStage = StageDemoSceneAndAssets(BuildTarget.StandaloneWindows64);
                 int errBeforePc = errors.Count;
-                AuditDemoDependencies(pcStage.demoScenePath, expectFunscriptCount: 1, errors,
+                AuditDemoDependencies(pcStage.demoScenePath, pcStage.keptAnimClipPath, expectFunscriptCount: 1, errors,
                     out pcAnimDeps, out pcVoiceDeps, out pcCumDeps, out pcOutfitHairDeps, out pcFunscriptDeps);
                 pcDepsOk = errors.Count == errBeforePc;
 
@@ -357,31 +359,33 @@ namespace VRGame.Editor.PipelineTools
         /// Builds the physically stripped Windows x64 PC Demo (PzSimDemo.exe + sibling README_LOCALIZATION.txt)
         /// with PZSIM_TRIAL defined, productName="PzSimDemo", and packageId="com.bakunyu.PzSim.Demo".
         /// Restores ALL full-version project settings &amp; removes temporary staging in finally.
-        /// Args: -outputExe &lt;path&gt; (default: work_unity/builds/demo_pc/PzSimDemo.exe), -devBuild &lt;bool&gt;
+        /// Args: -outputExe &lt;path&gt; (default: work_unity/builds/demo_pc/PzSimDemo.exe), -devBuild &lt;bool&gt;, -restoreBuildTarget &lt;bool&gt; (default: true)
         /// </summary>
         [MenuItem("VRGame/Pipeline/Build Demo Edition - PC (PzSimDemo.exe)")]
         public static void BuildDemoPcBatch()
         {
             string outArg = GetQuestBuildArg("-outputExe", DefaultDemoPcExeRelativePath);
             bool devBuild = ParseQuestBoolArg("-devBuild", false);
-            BuildDemoEditionInternal(BuildTarget.StandaloneWindows64, outArg, devBuild);
+            bool restoreBuildTarget = ParseQuestBoolArg("-restoreBuildTarget", true);
+            BuildDemoEditionInternal(BuildTarget.StandaloneWindows64, outArg, devBuild, restoreBuildTarget);
         }
 
         /// <summary>
         /// Builds the physically stripped Quest 3 Standalone Android Demo (PzSimDemo.apk)
         /// with PZSIM_TRIAL defined, productName="PzSimDemo", packageId="com.bakunyu.PzSim.Demo",
         /// and 0 Funscript packs. Restores ALL full-version project settings &amp; removes temporary staging in finally.
-        /// Args: -outputApk &lt;path&gt; (default: work_unity/builds/PzSimDemo.apk), -devBuild &lt;bool&gt;
+        /// Args: -outputApk &lt;path&gt; (default: work_unity/builds/PzSimDemo.apk), -devBuild &lt;bool&gt;, -restoreBuildTarget &lt;bool&gt; (default: true)
         /// </summary>
         [MenuItem("VRGame/Pipeline/Build Demo Edition - Quest 3 (PzSimDemo.apk)")]
         public static void BuildDemoQuest3ApkBatch()
         {
             string outArg = GetQuestBuildArg("-outputApk", DefaultDemoQuestApkRelativePath);
             bool devBuild = ParseQuestBoolArg("-devBuild", false);
-            BuildDemoEditionInternal(BuildTarget.Android, outArg, devBuild);
+            bool restoreBuildTarget = ParseQuestBoolArg("-restoreBuildTarget", true);
+            BuildDemoEditionInternal(BuildTarget.Android, outArg, devBuild, restoreBuildTarget);
         }
 
-        private static void BuildDemoEditionInternal(BuildTarget target, string outRelativeOrAbs, bool devBuild)
+        private static void BuildDemoEditionInternal(BuildTarget target, string outRelativeOrAbs, bool devBuild, bool restoreBuildTarget = true)
         {
             BuildTargetGroup targetGroup = target == BuildTarget.Android ? BuildTargetGroup.Android : BuildTargetGroup.Standalone;
             NamedBuildTarget namedTarget = target == BuildTarget.Android ? NamedBuildTarget.Android : NamedBuildTarget.Standalone;
@@ -394,7 +398,9 @@ namespace VRGame.Editor.PipelineTools
             if (!string.IsNullOrEmpty(outDir))
                 Directory.CreateDirectory(outDir);
 
-            // Snapshot full-version project settings so finally guarantees 100% clean restoration
+            // Snapshot full-version project settings & active build target so finally guarantees 100% clean restoration
+            BuildTarget origBuildTarget = EditorUserBuildSettings.activeBuildTarget;
+            BuildTargetGroup origBuildTargetGroup = BuildPipeline.GetBuildTargetGroup(origBuildTarget);
             string prevScenePath = SceneManager.GetActiveScene().path;
             string origCompany = PlayerSettings.companyName;
             string origProduct = PlayerSettings.productName;
@@ -517,6 +523,12 @@ namespace VRGame.Editor.PipelineTools
                 AssetDatabase.SaveAssets();
 
                 RestoreSceneAndCleanupDemoStaging(prevScenePath);
+
+                if (restoreBuildTarget && EditorUserBuildSettings.activeBuildTarget != origBuildTarget)
+                {
+                    Debug.Log($"DEMO_BUILD: Restoring active build target -> {origBuildTarget}...");
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(origBuildTargetGroup, origBuildTarget);
+                }
             }
         }
 
@@ -604,10 +616,13 @@ namespace VRGame.Editor.PipelineTools
             if (milltinaAnim != null && milltinaAnim.runtimeAnimatorController is AnimatorController srcController)
             {
                 string demoCtrlPath = DemoStagingFolder + "/CharacterMotionController_Demo.controller";
-                AnimatorController demoCtrl = BuildSingleMotionAnimatorController(srcController, srcMotionEntry.animatorStateName, demoCtrlPath, out int clipCount);
+                AnimatorController demoCtrl = BuildSingleMotionAnimatorController(
+                    srcController, srcMotionEntry.animatorStateName, demoCtrlPath,
+                    out int clipCount, out string keptClipAssetPath);
                 milltinaAnim.runtimeAnimatorController = demoCtrl;
                 EditorUtility.SetDirty(milltinaAnim);
                 report.keptAnimClipCount = clipCount;
+                report.keptAnimClipPath = keptClipAssetPath;
             }
 
             // 4. Strip VoiceExpressionLibrary to VoiceCategory.Idling ONLY
@@ -683,7 +698,9 @@ namespace VRGame.Editor.PipelineTools
                     PrefabUtility.UnpackPrefabInstance(milltinaRoot, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
 
                 report.destroyedExtraObjects = StripMilltinaExtraOutfitsHairsAndParts(milltinaRoot);
-                report.destroyedPartnerControllers = StripUnusedPartnerControllersAndHeightMaps(milltinaRoot);
+                report.destroyedPartnerControllers = StripUnusedPartnerControllersAndHeightMaps(
+                    milltinaRoot, srcSceneEntry.postureMode, srcMotionEntry.motionIndex, out string keptPartnerName);
+                report.keptPartnerControllerName = keptPartnerName;
             }
 
             // 7. Strip extra appearance shader variants & extra preset icon sprites on SettingsMenuUI (unpacked only in temp scene)
@@ -742,7 +759,8 @@ namespace VRGame.Editor.PipelineTools
             AnimatorController srcController,
             string targetStateName,
             string destAssetPath,
-            out int keptClipCount)
+            out int keptClipCount,
+            out string keptClipAssetPath)
         {
             var dst = AnimatorController.CreateAnimatorControllerAtPath(destAssetPath);
             // Copy all parameters (PostureMode, MotionIndex, MotionSpeed, etc.)
@@ -803,6 +821,9 @@ namespace VRGame.Editor.PipelineTools
             dstSm.defaultState = singleState;
 
             keptClipCount = foundState.motion != null ? 1 : 0;
+            keptClipAssetPath = foundState.motion != null
+                ? AssetDatabase.GetAssetPath(foundState.motion).Replace('\\', '/')
+                : string.Empty;
             EditorUtility.SetDirty(dst);
             return dst;
         }
@@ -879,21 +900,53 @@ namespace VRGame.Editor.PipelineTools
             return destroyed;
         }
 
-        private static int StripUnusedPartnerControllersAndHeightMaps(GameObject milltinaRoot)
+        private static Type ResolvePartnerControllerTypeForInitialMotion(int postureMode, int motionIndex)
+        {
+            switch (postureMode)
+            {
+                case 0: // Scene 0 (Kneel 0..5) / Scene 1 (Kneel02 6..7)
+                    if (motionIndex >= 0 && motionIndex <= 5) return typeof(KneelUprightPartnerController);
+                    if (motionIndex >= 6 && motionIndex <= 7) return typeof(Kneel02PartnerController);
+                    break;
+                case 1: // Scene 2 (Lap 0..6 = SeizaSupine, 7 = ForearmLegGrab)
+                    if (motionIndex >= 0 && motionIndex <= 6) return typeof(SeizaSupinePartnerController);
+                    if (motionIndex == 7) return typeof(ForearmLegGrabPartnerController);
+                    break;
+                case 2: // Scene 3 (AllFours)
+                    if (motionIndex >= 0 && motionIndex <= 1) return typeof(AllFoursUpperBodyPostureController);
+                    break;
+                case 3: // Scene 4 (Supine)
+                    if (motionIndex >= 0 && motionIndex <= 2) return typeof(SupineStraddlePartnerController);
+                    break;
+            }
+            throw new InvalidOperationException(
+                $"Unsupported Demo initial motion (postureMode={postureMode}, motionIndex={motionIndex}) for partner controller stripping.");
+        }
+
+        private static int StripUnusedPartnerControllersAndHeightMaps(
+            GameObject milltinaRoot,
+            int initialPostureMode,
+            int initialMotionIndex,
+            out string keptPartnerControllerName)
         {
             int removed = 0;
-            // Initial state is Scene_Lap (PostureMode=1, MotionIndex=0) -> ONLY SeizaSupinePartnerController is active!
-            Type[] unusedPartnerTypes =
+            Type keepType = ResolvePartnerControllerTypeForInitialMotion(initialPostureMode, initialMotionIndex);
+            keptPartnerControllerName = keepType.Name;
+
+            Type[] allPartnerTypes =
             {
                 typeof(KneelUprightPartnerController),
                 typeof(Kneel02PartnerController),
+                typeof(SeizaSupinePartnerController),
                 typeof(ForearmLegGrabPartnerController),
                 typeof(AllFoursUpperBodyPostureController),
                 typeof(SupineStraddlePartnerController)
             };
 
-            foreach (Type t in unusedPartnerTypes)
+            foreach (Type t in allPartnerTypes)
             {
+                if (t == keepType)
+                    continue;
                 var comps = milltinaRoot.GetComponentsInChildren(t, true);
                 for (int i = comps.Length - 1; i >= 0; i--)
                 {
@@ -905,24 +958,27 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // On SeizaSupinePartnerController, keep ONLY the active initial body variant's HeightMapAsset (Cow100)
-            var softBody = milltinaRoot.GetComponentInChildren<SoftBodyBreastController>(true);
-            var seizaCtrl = milltinaRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
-            if (seizaCtrl != null && seizaCtrl.variantPartnerCalibrations != null)
+            // When SeizaSupinePartnerController is kept, retain ONLY the active initial body variant's HeightMapAsset
+            if (keepType == typeof(SeizaSupinePartnerController))
             {
-                string keepToken = softBody != null && softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow0
-                    ? "Cow0"
-                    : (softBody != null && softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL ? "PlusXL" : "Cow100");
-                for (int i = 0; i < seizaCtrl.variantPartnerCalibrations.Length; i++)
+                var softBody = milltinaRoot.GetComponentInChildren<SoftBodyBreastController>(true);
+                var seizaCtrl = milltinaRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
+                if (seizaCtrl != null && seizaCtrl.variantPartnerCalibrations != null)
                 {
-                    var cal = seizaCtrl.variantPartnerCalibrations[i];
-                    if (cal == null) continue;
-                    bool isKept = !string.IsNullOrEmpty(cal.variantName) &&
-                                  string.Equals(cal.variantName.Trim(), keepToken, StringComparison.OrdinalIgnoreCase);
-                    if (!isKept && !(i == 0 && keepToken == "Cow100" && string.IsNullOrEmpty(cal.variantName)))
-                        cal.heightMapAsset = null;
+                    string keepToken = softBody != null && softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow0
+                        ? "Cow0"
+                        : (softBody != null && softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL ? "PlusXL" : "Cow100");
+                    for (int i = 0; i < seizaCtrl.variantPartnerCalibrations.Length; i++)
+                    {
+                        var cal = seizaCtrl.variantPartnerCalibrations[i];
+                        if (cal == null) continue;
+                        bool isKept = !string.IsNullOrEmpty(cal.variantName) &&
+                                      string.Equals(cal.variantName.Trim(), keepToken, StringComparison.OrdinalIgnoreCase);
+                        if (!isKept && !(i == 0 && keepToken == "Cow100" && string.IsNullOrEmpty(cal.variantName)))
+                            cal.heightMapAsset = null;
+                    }
+                    EditorUtility.SetDirty(seizaCtrl);
                 }
-                EditorUtility.SetDirty(seizaCtrl);
             }
 
             return removed;
@@ -956,6 +1012,7 @@ namespace VRGame.Editor.PipelineTools
 
         private static void AuditDemoDependencies(
             string demoScenePath,
+            string expectedAnimClipPath,
             int expectFunscriptCount,
             List<string> errors,
             out int animCount,
@@ -965,6 +1022,7 @@ namespace VRGame.Editor.PipelineTools
             out int funscriptCount)
         {
             string[] deps = AssetDatabase.GetDependencies(demoScenePath, recursive: true);
+            string normalizedExpectedAnim = (expectedAnimClipPath ?? string.Empty).Replace('\\', '/');
             animCount = 0;
             voiceCount = 0;
             cumCount = 0;
@@ -983,10 +1041,13 @@ namespace VRGame.Editor.PipelineTools
                     !p.StartsWith("Assets/Samples/", StringComparison.OrdinalIgnoreCase))
                 {
                     animCount++;
-                    if (fileName.IndexOf("Lap_001", StringComparison.OrdinalIgnoreCase) < 0 &&
-                        fileName.IndexOf("Seiza_001", StringComparison.OrdinalIgnoreCase) < 0)
+                    bool matchesExpected = !string.IsNullOrEmpty(normalizedExpectedAnim)
+                        ? string.Equals(p, normalizedExpectedAnim, StringComparison.OrdinalIgnoreCase)
+                        : (fileName.IndexOf("Lap_001", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           fileName.IndexOf("Seiza_001", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!matchesExpected)
                     {
-                        leakedItems.Add($"unexpectedAnim:{p}");
+                        leakedItems.Add($"unexpectedAnim:{p}(expected:{normalizedExpectedAnim})");
                     }
                 }
 

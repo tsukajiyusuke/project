@@ -11,9 +11,10 @@ namespace VRProject.Playable
     /// <summary>
     /// Lightweight Android/Quest 3 startup telemetry writer (no-op in Editor and PC builds).
     /// Persists key boot/frame milestones to Application.persistentDataPath/q3_boot.log so
-    /// Quest 3 logcat ring-buffer rollover never hides early startup diagnostics.
-    /// When optional marker file persistentDataPath/enable_bisect.txt exists, progressively
-    /// enables render stages (5 frames each) to pinpoint any Adreno GPU hang to the exact pass/shader.
+    /// Quest 3 logcat ring-buffer rollover never hides early startup diagnostics, then destroys
+    /// itself immediately after reaching 60 steady frames (zero ongoing runtime Update overhead).
+    /// In DEVELOPMENT_BUILD only, when optional marker file persistentDataPath/enable_bisect.txt
+    /// exists, progressively enables render stages (6 frames each) to pinpoint any Adreno GPU hang.
     /// </summary>
     [DefaultExecutionOrder(20000)]
     public sealed class Quest3BootDiagnostics : MonoBehaviour
@@ -26,7 +27,8 @@ namespace VRProject.Playable
         private float _lastFrameRealtime;
         private bool _loggedSteady;
 
-        // Opt-in GPU hang bisector state (ONLY active when enable_bisect.txt exists on device)
+#if DEVELOPMENT_BUILD
+        // Opt-in GPU hang bisector state (DEVELOPMENT_BUILD only, active when enable_bisect.txt exists on device)
         private bool _bisectActive;
         private int _bisectStage = -1;
         private int _bisectStageFrames;
@@ -37,6 +39,7 @@ namespace VRProject.Playable
         private readonly List<LightShadows> _shadowLightModes = new List<LightShadows>();
         private UniversalAdditionalCameraData _mainUrpCam;
         private CameraOverrideOption _origColorOpt;
+#endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void OnBeforeSceneLoad()
@@ -79,6 +82,7 @@ namespace VRProject.Playable
         private void Awake()
         {
             _lastFrameRealtime = Time.realtimeSinceStartup;
+#if DEVELOPMENT_BUILD
             try
             {
                 string marker = Path.Combine(Application.persistentDataPath, "enable_bisect.txt");
@@ -91,8 +95,10 @@ namespace VRProject.Playable
             {
                 AppendLine($"BisectInitErr: {ex.Message}");
             }
+#endif
         }
 
+#if DEVELOPMENT_BUILD
         private void InitBisector()
         {
             _bisectActive = true;
@@ -211,6 +217,7 @@ namespace VRProject.Playable
             };
             AppendLine($"BISECT_ENTER stage={stage}({label}) enabledRenderers={enabledNow}/{_allEnabledRenderers.Count}");
         }
+#endif
 
         private void Update()
         {
@@ -219,6 +226,7 @@ namespace VRProject.Playable
             float dt = now - _lastFrameRealtime;
             _lastFrameRealtime = now;
 
+#if DEVELOPMENT_BUILD
             if (_bisectActive)
             {
                 _bisectStageFrames++;
@@ -237,6 +245,7 @@ namespace VRProject.Playable
                 }
                 return;
             }
+#endif
 
             if (_frameCount <= 5 || _frameCount == 10 || _frameCount == 30 || _frameCount == 60 || dt >= 1.5f)
             {
@@ -249,10 +258,13 @@ namespace VRProject.Playable
                 {
                     _loggedSteady = true;
                     AppendLine("STEADY_60_FRAMES_REACHED");
+                    enabled = false;
+                    Destroy(gameObject);
                 }
             }
         }
 
+#if DEVELOPMENT_BUILD
         private void LateUpdate()
         {
             if (!_bisectActive || _bisectStage >= 6)
@@ -272,6 +284,7 @@ namespace VRProject.Playable
                 if (r != null) r.enabled = (_rendererStage[i] <= _bisectStage);
             }
         }
+#endif
 
         private static void AppendLine(string msg)
         {

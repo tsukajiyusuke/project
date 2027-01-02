@@ -1981,7 +1981,7 @@ namespace VRGame.UI
             // 3) Sync Global Volume Bloom tier on a HideFlags.DontSave deep-cloned VolumeProfile (never mutates .asset on disk)
             ApplyVolumeBloomTier(enablePostProcessing && enableBloom, bloomDownscale, bloomMaxIterations, allowSceneGraphicsMutation);
 
-            // 4) Sync main directional light shadow mode (Hard on Low / Soft on Med..Ultra)
+            // 4) Sync main directional light shadow mode (Soft across all 4 tiers; Low uses 1024px Low PCF)
             LastAppliedKeyLightShadows = keyLightShadows;
             if (allowSceneGraphicsMutation && studioKeyLight != null && studioKeyLight.shadows != keyLightShadows)
                 studioKeyLight.shadows = keyLightShadows;
