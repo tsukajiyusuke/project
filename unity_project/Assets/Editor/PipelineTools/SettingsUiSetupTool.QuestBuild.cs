@@ -32,6 +32,14 @@ namespace VRGame.Editor.PipelineTools
         [MenuItem("VRGame/Pipeline/Configure Quest 3 Build Settings")]
         public static void ConfigureQuest3BuildSettingsBatch()
         {
+            bool switchTarget = ParseQuestBoolArg("-switchTarget", false);
+            if (switchTarget && EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+            {
+                Debug.Log("QUEST_BUILD_CFG: Switching active build target to Android...");
+                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))
+                    throw new InvalidOperationException("Failed to switch active build target to Android.");
+            }
+
             // 0. Set Company / Game name & Package ID (com.bakunyu.PzSim / PzSim)
             PlayerSettings.companyName = QuestCompanyName;
             PlayerSettings.productName = QuestProductName;

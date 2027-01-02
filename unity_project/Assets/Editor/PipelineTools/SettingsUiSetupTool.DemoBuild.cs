@@ -74,6 +74,7 @@ namespace VRGame.Editor.PipelineTools
             bool runtimeGuideOk = false;
             bool runtimeTab3Ok = false;
             bool runtimePartnerAndSpaceOk = false;
+            bool demoMenuClosedAndIconOk = false;
             int pcAnimDeps = -1, pcVoiceDeps = -1, pcCumDeps = -1, pcOutfitHairDeps = -1, pcFunscriptDeps = -1, questFunscriptDeps = -1;
             int leftGuideRows = -1, rightGuideRows = -1;
 
@@ -293,6 +294,15 @@ namespace VRGame.Editor.PipelineTools
                         runtimePartnerAndSpaceOk = stateBehCopied && partnerSpawnedOk && spaceResetOk;
                         if (!runtimePartnerAndSpaceOk)
                             errors.Add($"Demo partner/Space check failed: stateBehCopied={stateBehCopied} partnerSpawned={partnerSpawnedOk} spaceReset={spaceResetOk}");
+
+                        // 3g. Demo starts with Settings Menu UI closed AND preserves PC Standalone app icon
+                        bool demoStartClosed = menuInput != null && !menuInput.StartOpen;
+                        Texture2D expectedIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(PcAppIconAssetPath);
+                        Texture2D[] standaloneIcons = PlayerSettings.GetIcons(NamedBuildTarget.Standalone, IconKind.Any);
+                        bool demoPcIconOk = expectedIcon != null && standaloneIcons != null && standaloneIcons.Length > 0 && standaloneIcons.All(t => t == expectedIcon);
+                        demoMenuClosedAndIconOk = demoStartClosed && demoPcIconOk;
+                        if (!demoMenuClosedAndIconOk)
+                            errors.Add($"Demo startup menu/icon check failed: startClosed={demoStartClosed} pcIconOk={demoPcIconOk}(slots={standaloneIcons?.Length ?? 0})");
                     }
                     finally
                     {
@@ -310,14 +320,14 @@ namespace VRGame.Editor.PipelineTools
             }
 
             bool pass = errors.Count == 0 && pcDepsOk && questDepsOk && runtimeUiOk &&
-                        runtimeInputsOk && runtimeVoiceCumOk && runtimeGuideOk && runtimeTab3Ok && runtimePartnerAndSpaceOk;
+                        runtimeInputsOk && runtimeVoiceCumOk && runtimeGuideOk && runtimeTab3Ok && runtimePartnerAndSpaceOk && demoMenuClosedAndIconOk;
             foreach (string e in errors)
                 Debug.LogError("DEMO_VERIFY_ERROR: " + e);
 
             Debug.Log(
                 $"DEMO_VERIFY: pass={pass} pcDepsOk={pcDepsOk}(anim={pcAnimDeps},voice={pcVoiceDeps},cum={pcCumDeps},extraOutfitHair={pcOutfitHairDeps},funscript={pcFunscriptDeps}) " +
                 $"questDepsOk={questDepsOk}(funscript={questFunscriptDeps}) ui={runtimeUiOk} inputs={runtimeInputsOk} " +
-                $"voiceCum={runtimeVoiceCumOk} guide={runtimeGuideOk}(L={leftGuideRows},R={rightGuideRows}) tab3={runtimeTab3Ok} partnerAndSpace={runtimePartnerAndSpaceOk} errors={errors.Count}");
+                $"voiceCum={runtimeVoiceCumOk} guide={runtimeGuideOk}(L={leftGuideRows},R={rightGuideRows}) tab3={runtimeTab3Ok} partnerAndSpace={runtimePartnerAndSpaceOk} menuClosedAndIcon={demoMenuClosedAndIconOk} errors={errors.Count}");
             Debug.Log(
                 $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                 $"\"pc_deps_ok\":{pcDepsOk.ToString().ToLowerInvariant()}," +
@@ -336,6 +346,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"guide_right_rows\":{rightGuideRows}," +
                 $"\"runtime_tab3_ok\":{runtimeTab3Ok.ToString().ToLowerInvariant()}," +
                 $"\"runtime_partner_and_space_ok\":{runtimePartnerAndSpaceOk.ToString().ToLowerInvariant()}," +
+                $"\"demo_menu_closed_and_icon_ok\":{demoMenuClosedAndIconOk.ToString().ToLowerInvariant()}," +
                 $"\"errors\":{errors.Count}}}");
 
             if (!pass)
@@ -421,7 +432,12 @@ namespace VRGame.Editor.PipelineTools
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, DemoEditionPolicy.DemoPackageId);
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, DemoEditionPolicy.DemoPackageId);
                 if (target == BuildTarget.StandaloneWindows64)
+                {
                     PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+                    if (!EnsurePcAppIconConfigured(out string demoIconStatus))
+                        throw new InvalidOperationException($"Demo PC app icon setup failed: {demoIconStatus}");
+                    Debug.Log($"DEMO_BUILD_ICON: {demoIconStatus}");
+                }
                 EnsureDefineSymbol(NamedBuildTarget.Android, LilToonDisableOptimizationSymbol, out _);
                 EnsureDefineSymbol(NamedBuildTarget.Standalone, LilToonDisableOptimizationSymbol, out _);
 
@@ -566,6 +582,13 @@ namespace VRGame.Editor.PipelineTools
             menuSo.FindProperty("initialMotionSlotIndex").intValue = 0;
             menuSo.FindProperty("initialTabIndex").intValue = DemoEditionPolicy.DemoAllowedTabIndex;
             menuSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var menuInputInDemo = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
+            if (menuInputInDemo != null && menuInputInDemo.StartOpen)
+            {
+                menuInputInDemo.EditorSetStartOpen(false);
+                EditorUtility.SetDirty(menuInputInDemo);
+            }
 
             // 3. Strip AnimatorController to ONLY the 1 initial motion clip (PZ1_Lap_001)
             Animator milltinaAnim = null;
