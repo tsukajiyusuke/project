@@ -7,6 +7,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEngine;
 using UnityEngine.XR.Management;
@@ -102,6 +103,142 @@ namespace VRGame.Editor.PipelineTools
     {
         private const string DefaultPcExeRelativePath = "work_unity/builds/pc/PzSim.exe";
         private const string XrGeneralSettingsAssetPath = "Assets/XR/XRGeneralSettingsPerBuildTarget.asset";
+        private const string PcAppIconAssetPath = "Assets/UI/Icons/PzSim_PcIcon.png";
+        private const string SettingsMenuUiPrefabPath = "Assets/UI/Prefabs/SettingsMenuUI.prefab";
+
+        private static bool EnsurePcAppIconConfigured(out string iconStatus)
+        {
+            iconStatus = string.Empty;
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string absIconPath = Path.GetFullPath(Path.Combine(projectRoot, PcAppIconAssetPath));
+            if (!File.Exists(absIconPath))
+            {
+                iconStatus = $"missing:{PcAppIconAssetPath}";
+                return false;
+            }
+
+            AssetDatabase.ImportAsset(PcAppIconAssetPath, ImportAssetOptions.ForceUpdate);
+            var importer = AssetImporter.GetAtPath(PcAppIconAssetPath) as TextureImporter;
+            if (importer == null)
+            {
+                iconStatus = $"no_importer:{PcAppIconAssetPath}";
+                return false;
+            }
+
+            bool reimport = false;
+            if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; reimport = true; }
+            if (!importer.sRGBTexture) { importer.sRGBTexture = true; reimport = true; }
+            if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; reimport = true; }
+            if (importer.npotScale != TextureImporterNPOTScale.None) { importer.npotScale = TextureImporterNPOTScale.None; reimport = true; }
+            if (importer.maxTextureSize != 1024) { importer.maxTextureSize = 1024; reimport = true; }
+            if (importer.textureCompression != TextureImporterCompression.Uncompressed) { importer.textureCompression = TextureImporterCompression.Uncompressed; reimport = true; }
+            if (!importer.isReadable) { importer.isReadable = true; reimport = true; }
+            if (reimport)
+                importer.SaveAndReimport();
+
+            Texture2D iconTex = AssetDatabase.LoadAssetAtPath<Texture2D>(PcAppIconAssetPath);
+            if (iconTex == null)
+            {
+                iconStatus = $"load_null:{PcAppIconAssetPath}";
+                return false;
+            }
+
+            int[] sizes = PlayerSettings.GetIconSizes(NamedBuildTarget.Standalone, IconKind.Any);
+            if (sizes == null || sizes.Length == 0)
+            {
+                iconStatus = "no_standalone_icon_slots";
+                return false;
+            }
+
+            Texture2D[] existing = PlayerSettings.GetIcons(NamedBuildTarget.Standalone, IconKind.Any);
+            bool alreadySet = existing != null && existing.Length == sizes.Length && existing.All(t => t == iconTex);
+            if (!alreadySet)
+            {
+                Texture2D[] icons = new Texture2D[sizes.Length];
+                for (int i = 0; i < icons.Length; i++)
+                    icons[i] = iconTex;
+                PlayerSettings.SetIcons(NamedBuildTarget.Standalone, icons, IconKind.Any);
+                AssetDatabase.SaveAssets();
+            }
+
+            Texture2D[] verifyIcons = PlayerSettings.GetIcons(NamedBuildTarget.Standalone, IconKind.Any);
+            bool ok = verifyIcons != null && verifyIcons.Length == sizes.Length && verifyIcons.All(t => t == iconTex);
+            iconStatus = $"slots={sizes.Length} tex={iconTex.name}({iconTex.width}x{iconTex.height}) alreadySet={alreadySet} ok={ok}";
+            return ok;
+        }
+
+        /// <summary>
+        /// Sets SettingsMenuInputAndPlacement.startOpen = false on SettingsMenuUI.prefab &amp; MilltinaPlayableScene.unity
+        /// (so the Settings Menu UI starts closed at launch on both PC and Quest 3) AND configures the Windows PC
+        /// Standalone application icon (Assets/UI/Icons/PzSim_PcIcon.png) cleanly via Unity APIs.
+        /// </summary>
+        [MenuItem("VRGame/Pipeline/Configure Startup Menu Closed & PC App Icon")]
+        public static void ConfigureStartupMenuClosedAndPcIconBatch()
+        {
+            bool prefabChanged = false;
+            bool prefabStartOpenAfter = true;
+            GameObject prefabRoot = PrefabUtility.LoadPrefabContents(SettingsMenuUiPrefabPath);
+            try
+            {
+                var input = prefabRoot.GetComponent<SettingsMenuInputAndPlacement>()
+                    ?? prefabRoot.GetComponentInChildren<SettingsMenuInputAndPlacement>(true);
+                if (input == null)
+                    throw new InvalidOperationException($"SettingsMenuInputAndPlacement missing in '{SettingsMenuUiPrefabPath}'.");
+                if (input.StartOpen)
+                {
+                    input.EditorSetStartOpen(false);
+                    EditorUtility.SetDirty(input);
+                    PrefabUtility.SaveAsPrefabAsset(prefabRoot, SettingsMenuUiPrefabPath);
+                    prefabChanged = true;
+                }
+                prefabStartOpenAfter = input.StartOpen;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(prefabRoot);
+            }
+
+            bool sceneChanged = false;
+            bool sceneStartOpenAfter = true;
+            var scene = EditorSceneManager.OpenScene(QuestPlayableScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+                throw new InvalidOperationException($"Failed to open '{QuestPlayableScenePath}'.");
+            var sceneInput = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
+            if (sceneInput == null)
+                throw new InvalidOperationException($"SettingsMenuInputAndPlacement missing in '{QuestPlayableScenePath}'.");
+            if (sceneInput.StartOpen)
+            {
+                var so = new SerializedObject(sceneInput);
+                var prop = so.FindProperty("startOpen");
+                if (prop != null && prop.prefabOverride)
+                {
+                    PrefabUtility.RevertPropertyOverride(prop, InteractionMode.AutomatedAction);
+                }
+                else
+                {
+                    sceneInput.EditorSetStartOpen(false);
+                    EditorUtility.SetDirty(sceneInput);
+                }
+                EditorSceneManager.SaveScene(scene);
+                sceneChanged = true;
+            }
+            sceneStartOpenAfter = sceneInput.StartOpen;
+
+            bool iconOk = EnsurePcAppIconConfigured(out string iconStatus);
+            bool pass = !prefabStartOpenAfter && !sceneStartOpenAfter && iconOk;
+
+            Debug.Log(
+                $"STARTUP_MENU_ICON_CFG: pass={pass} prefabStartOpen={prefabStartOpenAfter}(changed={prefabChanged}) " +
+                $"sceneStartOpen={sceneStartOpenAfter}(changed={sceneChanged}) pcIcon=({iconStatus})");
+            Debug.Log(
+                $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
+                $"\"prefab_start_open\":{prefabStartOpenAfter.ToString().ToLowerInvariant()}," +
+                $"\"scene_start_open\":{sceneStartOpenAfter.ToString().ToLowerInvariant()}," +
+                $"\"pc_icon_ok\":{iconOk.ToString().ToLowerInvariant()}}}");
+
+            if (!pass)
+                throw new InvalidOperationException("Startup menu closed / PC icon configuration failed.");
+        }
 
         /// <summary>
         /// Configures Windows PC Standalone build settings via Unity APIs (never raw YAML edits):
@@ -145,19 +282,21 @@ namespace VRGame.Editor.PipelineTools
 
             EditorUtility.SetDirty(perTarget);
             AssetDatabase.SaveAssets();
+            bool pcIconOk = EnsurePcAppIconConfigured(out string pcIconStatus);
 
             bool pass = !standaloneXr.InitManagerOnStart &&
                         androidXr.InitManagerOnStart &&
                         standaloneXr.Manager != null && standaloneXr.Manager.activeLoaders.Count > 0 &&
                         androidXr.Manager != null && androidXr.Manager.activeLoaders.Count > 0 &&
                         string.Equals(PlayerSettings.productName, QuestProductName, StringComparison.Ordinal) &&
-                        string.Equals(PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone), QuestAndroidPackageId, StringComparison.Ordinal);
+                        string.Equals(PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone), QuestAndroidPackageId, StringComparison.Ordinal) &&
+                        pcIconOk;
 
             Debug.Log(
                 $"PC_BUILD_CFG: pass={pass} standaloneInitOnStart={standaloneXr.InitManagerOnStart}(changed={standaloneChanged}) " +
                 $"androidInitOnStart={androidXr.InitManagerOnStart} standaloneLoaders={standaloneXr.Manager.activeLoaders.Count} " +
                 $"androidLoaders={androidXr.Manager.activeLoaders.Count} productName='{PlayerSettings.productName}' " +
-                $"standalonePkg='{PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone)}' symbols='{standaloneSymbols}'");
+                $"standalonePkg='{PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone)}' symbols='{standaloneSymbols}' pcIcon=({pcIconStatus})");
             Debug.Log(
                 $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                 $"\"standalone_init_xr_on_start\":{standaloneXr.InitManagerOnStart.ToString().ToLowerInvariant()}," +
@@ -281,7 +420,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
-                // 6. PlayerSettings naming sanity
+                // 6. PlayerSettings naming & Standalone PC icon sanity
                 bool namingOk =
                     string.Equals(PlayerSettings.companyName, QuestCompanyName, StringComparison.Ordinal) &&
                     string.Equals(PlayerSettings.productName, QuestProductName, StringComparison.Ordinal) &&
@@ -290,13 +429,32 @@ namespace VRGame.Editor.PipelineTools
                 if (!namingOk)
                     errors.Add($"PlayerSettings naming mismatch: company='{PlayerSettings.companyName}', product='{PlayerSettings.productName}'");
 
-                bool pass = errors.Count == 0 && xrConfigOk && structLayoutOk && cliParseOk && dialogTextOk && readmeCopyOk && namingOk;
+                Texture2D expectedIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(PcAppIconAssetPath);
+                Texture2D[] standaloneIcons = PlayerSettings.GetIcons(NamedBuildTarget.Standalone, IconKind.Any);
+                bool pcIconOk = expectedIcon != null && standaloneIcons != null && standaloneIcons.Length > 0 && standaloneIcons.All(t => t == expectedIcon);
+                if (!pcIconOk)
+                    errors.Add($"PC Standalone icon mismatch: expected='{PcAppIconAssetPath}', slots={standaloneIcons?.Length ?? 0}");
+
+                // 7. Settings Menu UI starts closed on Prefab & MilltinaPlayableScene
+                bool menuStartsClosedOk = false;
+                GameObject uiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SettingsMenuUiPrefabPath);
+                var uiPrefabInput = uiPrefab != null ? uiPrefab.GetComponentInChildren<SettingsMenuInputAndPlacement>(true) : null;
+                var verifyScene = EditorSceneManager.OpenScene(QuestPlayableScenePath, OpenSceneMode.Single);
+                var verifySceneInput = verifyScene.IsValid()
+                    ? UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include)
+                    : null;
+                menuStartsClosedOk = uiPrefabInput != null && !uiPrefabInput.StartOpen &&
+                                     verifySceneInput != null && !verifySceneInput.StartOpen;
+                if (!menuStartsClosedOk)
+                    errors.Add($"SettingsMenu startOpen expected false: prefab={uiPrefabInput?.StartOpen}, scene={verifySceneInput?.StartOpen}");
+
+                bool pass = errors.Count == 0 && xrConfigOk && structLayoutOk && cliParseOk && dialogTextOk && readmeCopyOk && namingOk && pcIconOk && menuStartsClosedOk;
                 foreach (string e in errors)
                     Debug.LogError("PC_VERIFY_ERROR: " + e);
 
                 Debug.Log(
                     $"PC_STARTUP_VERIFY: pass={pass} xrConfigOk={xrConfigOk} structLayoutOk={structLayoutOk}(cfg={actualCfgSize},btn={actualBtnSize}) " +
-                    $"cliParseOk={cliParseOk} dialogTextOk={dialogTextOk} readmeCopyOk={readmeCopyOk} namingOk={namingOk} errors={errors.Count}");
+                    $"cliParseOk={cliParseOk} dialogTextOk={dialogTextOk} readmeCopyOk={readmeCopyOk} namingOk={namingOk} pcIconOk={pcIconOk}(slots={standaloneIcons?.Length ?? 0}) menuStartsClosedOk={menuStartsClosedOk} errors={errors.Count}");
                 Debug.Log(
                     $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                     $"\"xr_config_ok\":{xrConfigOk.ToString().ToLowerInvariant()}," +
@@ -307,6 +465,8 @@ namespace VRGame.Editor.PipelineTools
                     $"\"dialog_text_ok\":{dialogTextOk.ToString().ToLowerInvariant()}," +
                     $"\"readme_copy_ok\":{readmeCopyOk.ToString().ToLowerInvariant()}," +
                     $"\"naming_ok\":{namingOk.ToString().ToLowerInvariant()}," +
+                    $"\"pc_icon_ok\":{pcIconOk.ToString().ToLowerInvariant()}," +
+                    $"\"menu_starts_closed_ok\":{menuStartsClosedOk.ToString().ToLowerInvariant()}," +
                     $"\"errors\":{errors.Count}}}");
 
                 if (!pass)
@@ -351,6 +511,9 @@ namespace VRGame.Editor.PipelineTools
 
             if (PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x)
                 PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+            if (!EnsurePcAppIconConfigured(out string buildIconStatus))
+                throw new InvalidOperationException($"PC Standalone app icon setup failed: {buildIconStatus}");
+            Debug.Log($"PC_BUILD_ICON: {buildIconStatus}");
 
             string[] scenes = EditorBuildSettings.scenes
                 .Where(s => s != null && s.enabled && !string.IsNullOrEmpty(s.path))

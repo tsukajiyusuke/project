@@ -28,6 +28,10 @@
     - `GPZOpenXRContactBridge.CalibrateNippleSockets` を `(No bra)Nipple_ON` 実乳首頂点キャップ重心＋`Breast_L/R`（ウェイト `1.00`）剛体アンカーへ高精度化（`sockVsNip: 2.2–2.7mm -> 0.2–0.8mm`）。
     - `RuntimePlugVisualController.TryComputeCurvedShaftPointOffset`（3ボーン自然屈曲シャフトの湾曲弓オフセット純粋計算）と `Kneel02PartnerController` の実時間骨盤同軸追従（`UpperChest/Neck/両手/30指 0.00mm` 固定＋2ボーン脚IK球面ガード `footSlide <= 0.49mm`＋引き抜き遷移スムーズ減衰）を実装し、全3体型×M0/M1 全周期で実プラグ軸誤差 **`14.0–29.6mm -> 0.3–0.7mm`**（最大 `1.4mm`）・GPZ 凹み軸誤差 **`11.5–22.8mm -> 0.2–0.7mm`** へ改善（他シーン0/2/3/4完全無影響）。
 
+  - **起動時メニュー UI 閉状態＆PC 版アイコン設定**:
+    - `SettingsMenuInputAndPlacement.startOpen = false` をコード・`SettingsMenuUI.prefab` へ適用し、PC / Quest 3 ともに起動時はメニュー UI が閉じた状態から開始するよう変更（`Tab`/`Esc`・左スティック押込で開閉）。
+    - PC 版（`NamedBuildTarget.Standalone`）専用アプリアイコン `unity_project/Assets/UI/Icons/PzSim_PcIcon.png`（`1024×1024` Uncompressed）を全8スロット（`1024..16`）へ設定（`SettingsUiSetupTool.PcBuild.cs` の `ConfigureStartupMenuClosedAndPcIconBatch` / `VerifyPcBuildAndStartupLauncherBatch` / `BuildPcStandaloneBatch` 連携）。
+
 ## 2. 変更・作成した主なファイルとパス
 - **Quest 3 ビルド・診断・モバイルシェーダ最適化**:
   - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.QuestBuild.cs`（`ConfigureQuest3BuildSettingsBatch`, `BuildQuest3ApkBatch`）
@@ -49,6 +53,7 @@
 - **その他主要ランタイム・エディタツール・索引**:
   - `unity_project/Assets/GameCharacters/Common/SoftBody/{GPZOpenXRContactBridge.cs,Kneel02PartnerController.cs,RuntimePlugVisualController.cs,RuntimeBodyMosaicSync.cs}`
   - `unity_project/Assets/Editor/PipelineTools/PlugModelImportTool.cs`
+  - `unity_project/Assets/UI/Icons/PzSim_PcIcon.png`, `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`, `unity_project/Assets/UI/Scripts/SettingsMenuInputAndPlacement.cs`
   - `unity_project/Assets/UI/Scripts/{AutoTransitionController,DesktopOrbitCameraRig,VrControllerGuideUi,UiLocalizationManager,VoiceSubtitleHud}.cs`, `unity_project/Assets/Scripts/MfpBridge/{MfpAxis,MfpOfsWebSocketServer,MfpTCodeUdpReceiver,IntifaceButtplugClient,MfpAnimationBridge}.cs`, `unity_project/Assets/StreamingAssets/Localization/README_LOCALIZATION.txt`, `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`, `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
   - `references/cli_tools.md`
 

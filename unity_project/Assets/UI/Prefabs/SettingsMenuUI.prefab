@@ -22768,7 +22768,7 @@ MonoBehaviour:
   topTabBarRect: {fileID: 946366491900599762}
   headerDividerRect: {fileID: 4245966524653529750}
   contentAreaRect: {fileID: 7495337337759150987}
-  startOpen: 1
+  startOpen: 0
   vrDistanceMeters: 1.05
   vrVerticalOffsetMeters: 0
   vrCanvasScale: 0.0008

@@ -34,7 +34,7 @@ namespace VRGame.UI
         [SerializeField] private RectTransform topTabBarRect;
         [SerializeField] private RectTransform headerDividerRect;
         [SerializeField] private RectTransform contentAreaRect;
-        [SerializeField] private bool startOpen = true;
+        [SerializeField] private bool startOpen = false;
 
         [Header("VR Spherical Front Placement & Always-On-Top Overlay")]
         [SerializeField] private float vrDistanceMeters = 1.05f;
@@ -77,6 +77,7 @@ namespace VRGame.UI
         private readonly Dictionary<Material, Material> _runtimeTmpOverlayMats = new Dictionary<Material, Material>();
         private bool _overlayMaterialsApplied;
 
+        public bool StartOpen => startOpen;
         public bool IsOpen => _isOpen;
         public bool IsVrModeActive => XRSettings.isDeviceActive;
         public float VrSphereRadiusMeters => Mathf.Max(0.35f, vrDistanceMeters) * GetTrackedRigScale();
@@ -639,6 +640,11 @@ namespace VRGame.UI
             vrOverlayGraphicMaterial = overlayGraphicMat;
             if (overlayTmpMats != null)
                 vrOverlayTmpMaterials = overlayTmpMats;
+        }
+
+        public void EditorSetStartOpen(bool value)
+        {
+            startOpen = value;
         }
 #endif
     }
